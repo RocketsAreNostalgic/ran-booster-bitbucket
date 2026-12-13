@@ -5,7 +5,7 @@
  * Plugin URI: https://github.com/RocketsAreNostalgic/ran-booster-bitbucket
  * Description: Bitbucket Cloud provider for RAN Booster.
  * x-release-please-start-version
- * Version: 0.1.0-beta.21
+ * Version: 0.1.0-beta.22
  * x-release-please-end
  * Requires at least: 7.0
  * Requires PHP: 8.3
@@ -26,7 +26,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 if ( ! defined( 'RAN_BOOSTER_BITBUCKET_VERSION' ) ) {
 	/* x-release-please-start-version */
-	define( 'RAN_BOOSTER_BITBUCKET_VERSION', '0.1.0-beta.21' );
+	define( 'RAN_BOOSTER_BITBUCKET_VERSION', '0.1.0-beta.22' );
 	/* x-release-please-end */
 }
 
