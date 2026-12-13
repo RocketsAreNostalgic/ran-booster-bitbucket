@@ -40,7 +40,7 @@ final class PluginCompatibilityTest extends TestCase {
 				'update-uri'         => 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket',
 				'availability'       => 'free',
 				'requires-wordpress' => '7.0',
-				'requires-php'       => '8.2',
+				'requires-php'       => '8.3',
 				'booster-apis'       => array(
 					'required' => array(
 						'provider' => 16,

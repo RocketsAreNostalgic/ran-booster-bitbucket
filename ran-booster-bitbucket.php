@@ -8,7 +8,7 @@
  * Version: 0.1.0-beta.21
  * x-release-please-end
  * Requires at least: 7.0
- * Requires PHP: 8.2
+ * Requires PHP: 8.3
  * Requires Plugins: ran-booster
  * Update URI: https://github.com/RocketsAreNostalgic/ran-booster-bitbucket
  * Author: Rockets Are Nostalgic

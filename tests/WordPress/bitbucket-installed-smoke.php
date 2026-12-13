@@ -27,7 +27,7 @@ $expected    = array(
 	'UpdateURI'       => 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket',
 	'RequiresPlugins' => 'ran-booster',
 	'RequiresWP'      => '7.0',
-	'RequiresPHP'     => '8.2',
+	'RequiresPHP'     => '8.3',
 );
 foreach ( $expected as $key => $value ) {
 	if ( ( $plugin_data[ $key ] ?? null ) !== $value ) {
