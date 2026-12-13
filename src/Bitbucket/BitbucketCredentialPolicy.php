@@ -95,6 +95,13 @@ final readonly class BitbucketCredentialPolicy implements ProviderCredentialPoli
 		);
 	}
 
+	public function validate_submitted_credential(
+		#[SensitiveParameter] array $metadata,
+		#[SensitiveParameter] string $secret
+	): void {
+		unset( $metadata, $secret );
+	}
+
 	private function required_string( #[SensitiveParameter] mixed $value, string $name ): string {
 		if ( ! is_string( $value ) || '' === trim( $value ) ) {
 			throw new RuntimeException( $name . ' must be a non-empty string.' );

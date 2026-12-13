@@ -6,25 +6,25 @@ or logging channel is added.
 
 RAN Booster Bitbucket Cloud is the free Bitbucket provider for RAN Booster. It
 registers the `bb` provider and adds the Bitbucket settings tab through Provider
-API 15. The add-on requires Add-on API 17 and inserts its operational guide
+API 16. The add-on requires Add-on API 18 and inserts its operational guide
 after Core's Bitbucket provider documentation.
 
 ## Compatibility and safety
 
-- Requires WordPress 7.0+, PHP 8.2+ (PHP 8.4 recommended), and exactly RAN Booster Provider API 15 and Add-on API 17.
-- Released-host qualification uses immutable Core `v1.0.0-beta.35`, tag target and archive-source commit `5743df3af0a33c35839aec0bb369a72d084b3d7a`. Its archive SHA-256 is `0200608f0c6ef535b9977e32de9666e32c72a3135f1632f49a901df5c56e9c52`. Publication also requires installed proof against this genuine archive.
+- Requires WordPress 7.0+, PHP 8.2+ (PHP 8.4 recommended), and exactly RAN Booster Provider API 16 and Add-on API 18.
+- Released-host qualification uses immutable Core `v1.0.0-beta.55`, tag target and archive-source commit `0e0010da092c4bc53900f27e3ee10d61dcd1366b`. Its archive SHA-256 is `adf7ae13e1b00cc399e10fa6db69fbfc3f66df02e064a16ff595924a064e3f57`. Publication also requires installed proof against this genuine archive.
 - `Requires Plugins: ran-booster` declares Core as a package dependency, but WordPress does not check Booster's APIs. The add-on checks `RAN_BOOSTER_PROVIDER_API_VERSION`, `RAN_BOOSTER_ADDON_API_VERSION` and the supported runtime mode; a missing or incompatible API boundary disables provider registration and remote calls.
-- Provider API 15 supplies bounded archive progress, not a general logging capability. Diagnostics return bounded `ProviderDiagnosticResult` values to Core and never send exceptions or vendor text through a logging facade.
+- Provider API 16 supplies bounded archive progress, not a general logging capability. Diagnostics return bounded `ProviderDiagnosticResult` values to Core and never send exceptions or vendor text through a logging facade.
 - If Core is missing or incompatible, the add-on displays a compatibility notice only to administrators who can activate plugins.
-- Credentials come only from Core's provider-bound `ProviderCredentialStore`. Authenticated webhook-delivery diagnostics use Core's provider-bound `AuthenticatedWebhookDeliveryEvidenceReader`, supplied by Provider API 15 registration. The add-on neither stores credentials nor reads Core's sidecar paths, service container, database repositories or test fixtures.
-- The provider intentionally implements none of the optional release metadata,
-  candidate-listing, inspection, acquisition, native-target or release-workflow capabilities.
-- The provider does not implement the optional webhook fitness or management capabilities; use the included instructions to configure Bitbucket webhooks manually. Its webhook diagnostics can still report whether Core has authenticated a delivery and whether that delivery matched a managed package.
+- Credentials come only from Core's provider-bound `ProviderCredentialStore`. Authenticated webhook-delivery diagnostics and webhook-profile presence checks use Core's provider-bound `AuthenticatedWebhookDeliveryEvidenceReader`, supplied by Provider API 16 registration. The add-on neither stores credentials nor reads Core's sidecar paths, service container, database repositories or test fixtures.
+- The provider declares shared `ExtensionMetadata` branding, version, and repository/support links on `ProviderMetadata::$extension`, and keeps `ProviderSetupMetadata::$releases_documentation_url` as `null` while Bitbucket Cloud is Branch-only.
+- The provider intentionally implements none of the optional release support or one-shot acquisition capabilities.
+- The provider does not implement the optional `RepositoryWebhookLifecycle` capability; use the included instructions to configure Bitbucket webhooks manually. Its webhook diagnostics can still report whether Core has authenticated a delivery and whether that delivery matched a managed package.
 - The documentation callback is non-interactive. It receives no Core object or facade and makes no remote calls.
 
 ## Install and operate
 
-1. Install and activate a RAN Booster release that provides Provider API 15 and Add-on API 17.
+1. Install and activate a RAN Booster release that provides Provider API 16 and Add-on API 18.
 2. Download `ran-booster-bitbucket-<version>.zip` and its `.sha256` file from
    the same GitHub release. Do not use GitHub's generated source archives.
 3. Verify the checksum, then upload and activate the ZIP through WordPress's
@@ -47,8 +47,8 @@ installation records or credential storage to remove.
 ## Development
 
 This is a dependent add-on, not a generic standalone plugin. Development tests
-use the exact Core release in `extra.ran-booster-core-certification`: beta.35 at
-`5743df3af0a33c35839aec0bb369a72d084b3d7a`. Check it out in a separate Core
+use the exact Core release in `extra.ran-booster-core-certification`: beta.55 at
+`0e0010da092c4bc53900f27e3ee10d61dcd1366b`. Check it out in a separate Core
 checkout at `../ran-booster` and install only its locked production dependencies.
 The suite loads Core's shipped `autoload.php` and public production contracts.
 Leave candidate mode unset for released-host qualification:
@@ -56,7 +56,7 @@ Leave candidate mode unset for released-host qualification:
 ```sh
 composer install
 composer check
-git -C ../ran-booster checkout --detach v1.0.0-beta.35
+git -C ../ran-booster checkout --detach v1.0.0-beta.55
 (cd ../ran-booster && composer install --no-dev --no-interaction --prefer-dist --no-progress)
 unset RAN_BOOSTER_CORE_TEST_MODE
 export RAN_BOOSTER_CORE_PATH=../ran-booster

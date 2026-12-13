@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace RAN\Booster\Bitbucket;
 
+use RAN\Extension\ExtensionMetadata;
 use RAN\RepositoryProvider\Admin\CredentialFieldMetadata;
 use RAN\RepositoryProvider\Admin\CredentialKindMetadata;
 use RAN\RepositoryProvider\Admin\ProviderAdminMetadata;
@@ -13,7 +14,6 @@ use RAN\RepositoryProvider\Admin\WebhookScopeMetadata;
 use RAN\RepositoryProvider\ArchiveRequest;
 use RAN\RepositoryProvider\CredentialValidationResult;
 use RAN\RepositoryProvider\CredentialValidator;
-use RAN\RepositoryProvider\CredentialedPublicRepositoryBrowser;
 use RAN\RepositoryProvider\PreparedArchive;
 use RAN\RepositoryProvider\ProviderCode;
 use RAN\RepositoryProvider\ProviderCredentialPolicy;
@@ -25,16 +25,17 @@ use RAN\RepositoryProvider\ProviderWebhookPolicy;
 use RAN\RepositoryProvider\PublicRepositoryBrowseMetadata;
 use RAN\RepositoryProvider\RepositoryBrowseRequest;
 use RAN\RepositoryProvider\RepositoryBrowseResult;
+use RAN\RepositoryProvider\RepositoryBrowser;
 use RAN\RepositoryProvider\RepositoryDescriptor;
 use RAN\RepositoryProvider\RepositoryLookupRequest;
 use RAN\RepositoryProvider\RepositoryProvider;
-use RAN\RepositoryProvider\RepositoryWebhookSettingsLink;
 use RAN\RepositoryProvider\WebhookEnvelope;
 use RAN\RepositoryProvider\WebhookNormalizer;
 use RAN\RepositoryProvider\WebhookRequest;
-use RuntimeException;
 
-final readonly class BitbucketProvider implements RepositoryProvider, CredentialValidator, CredentialedPublicRepositoryBrowser, WebhookNormalizer, ProviderCredentialPolicySupplier, RepositoryWebhookSettingsLink {
+final readonly class BitbucketProvider implements RepositoryProvider, CredentialValidator, RepositoryBrowser, WebhookNormalizer, ProviderCredentialPolicySupplier {
+
+	private const ICON_PATH = 'M.778 1.213a.768.768 0 00-.768.892l3.263 19.81c.084.5.515.868 1.022.873H19.95a.772.772 0 00.77-.646l3.27-20.03a.768.768 0 00-.768-.891zM14.52 15.53H9.522L8.17 8.466h7.561z';
 
 	private ProviderMetadata $metadata;
 	private BitbucketDiagnostics $diagnostics;
@@ -127,6 +128,16 @@ final readonly class BitbucketProvider implements RepositoryProvider, Credential
 					200
 				),
 				'workspace/repository'
+			),
+			extension: new ExtensionMetadata(
+				version: self::extension_version(),
+				homepage_url: 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket',
+				support_url: 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues',
+				short_label: 'Bitbucket',
+				icon_paths: array( self::ICON_PATH ),
+				icon_view_box: '0 0 24 24',
+				primary_color: '#0052cc',
+				secondary_color: '#2684ff'
 			)
 		);
 	}
@@ -179,13 +190,7 @@ final readonly class BitbucketProvider implements RepositoryProvider, Credential
 		return $this->webhooks->normalize_webhook( $request );
 	}
 
-	public function repository_webhook_settings_url( string $locator ): string {
-		$coordinates = BitbucketRepositoryCoordinates::from_full_name( $locator );
-
-		return 'https://bitbucket.org/'
-			. rawurlencode( $coordinates->get_workspace() )
-			. '/'
-			. rawurlencode( $coordinates->get_repository_slug() )
-			. '/admin/webhooks';
+	private static function extension_version(): ?string {
+		return defined( 'RAN_BOOSTER_BITBUCKET_VERSION' ) ? RAN_BOOSTER_BITBUCKET_VERSION : null;
 	}
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace RAN\Booster\Bitbucket\Tests\RepositoryProvider;
 
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RAN\Booster\Bitbucket\BitbucketWebhookPolicy;
@@ -125,5 +126,32 @@ final class BitbucketWebhookPolicyTest extends TestCase {
 				array( 'RAN_BOOSTER_BITBUCKET_WEBHOOK_SECRET' => self::SECRET )
 			)
 		);
+	}
+
+	public function test_repository_webhook_settings_url_targets_bitbucket_admin_webhooks(): void {
+		$policy = new BitbucketWebhookPolicy();
+
+		self::assertSame(
+			'https://bitbucket.org/RocketsAreNostalgic/ran.booster/admin/webhooks',
+			$policy->repository_webhook_settings_url( 'RocketsAreNostalgic/ran.booster' )
+		);
+	}
+
+	/** @return iterable<string, array{string}> */
+	public static function invalid_settings_locators(): iterable {
+		yield 'missing slash' => array( 'workspace' );
+		yield 'extra segment' => array( 'workspace/repository/extra' );
+		yield 'parent traversal' => array( 'workspace/..' );
+		yield 'current directory' => array( 'workspace/.' );
+		yield 'embedded newline' => array( "workspace\n/repository" );
+	}
+
+	#[DataProvider( 'invalid_settings_locators' )]
+	public function test_repository_webhook_settings_url_rejects_invalid_locators( string $locator ): void {
+		$policy = new BitbucketWebhookPolicy();
+
+		$this->expectException( InvalidArgumentException::class );
+
+		$policy->repository_webhook_settings_url( $locator );
 	}
 }

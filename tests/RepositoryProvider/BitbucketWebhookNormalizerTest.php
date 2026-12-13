@@ -7,6 +7,8 @@ namespace RAN\Booster\Bitbucket\Tests\RepositoryProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RAN\Booster\Bitbucket\BitbucketWebhookNormalizer;
+use RAN\RepositoryProvider\AuthenticatedWebhookDeliveryEvidence;
+use RAN\RepositoryProvider\ProviderBoundWebhookDeliveryEvidenceReader;
 use RAN\RepositoryProvider\ProviderCode;
 use RAN\RepositoryProvider\ProviderDiagnosticResult;
 use RAN\RepositoryProvider\SignedWebhookVerification;
@@ -634,12 +636,13 @@ final class BitbucketWebhookNormalizerTest extends TestCase {
 				parent::__construct( '/unused/test-secrets.php', array() );
 			}
 
-			public function webhook_materials( ProviderCode|string $provider ): array {
+			public function webhook_materials( ProviderCode|string $provider, bool $intake = false ): array {
+				unset( $provider, $intake );
 				++$this->reads;
 				throw $this->failure;
 			}
 		};
-		$result  = ( new BitbucketWebhookNormalizer( new BitbucketProviderCredentialStore( $secrets ) ) )->diagnose_webhook_readiness();
+		$result  = ( new BitbucketWebhookNormalizer( $this->delivery_evidence_reader( $secrets ) ) )->diagnose_webhook_readiness();
 		$output  = implode( ' ', $result->to_array() );
 
 		self::assertSame( ProviderDiagnosticResult::FAILED, $result->status );
@@ -675,7 +678,8 @@ final class BitbucketWebhookNormalizerTest extends TestCase {
 			/**
 			 * @return array<string, array<string, mixed>>
 			 */
-			public function webhook_materials( ProviderCode|string $provider ): array {
+			public function webhook_materials( ProviderCode|string $provider, bool $intake = false ): array {
+				unset( $intake );
 				try {
 					$provider = $provider instanceof ProviderCode ? $provider : ProviderCode::parse( $provider );
 				} catch ( \RAN\RepositoryProvider\InvalidProviderCode ) {
@@ -686,7 +690,15 @@ final class BitbucketWebhookNormalizerTest extends TestCase {
 			}
 		};
 
-		return new BitbucketWebhookNormalizer( webhook_profiles: new BitbucketProviderCredentialStore( $secrets ) );
+		return new BitbucketWebhookNormalizer( delivery_evidence: $this->delivery_evidence_reader( $secrets ) );
+	}
+
+	private function delivery_evidence_reader( SecretsFile $secrets ): ProviderBoundWebhookDeliveryEvidenceReader {
+		return new ProviderBoundWebhookDeliveryEvidenceReader(
+			ProviderCode::parse( 'bb' ),
+			static fn (): ?AuthenticatedWebhookDeliveryEvidence => null,
+			static fn ( ProviderCode $provider ): bool => array() !== $secrets->webhook_materials( $provider )
+		);
 	}
 
 	private function request(

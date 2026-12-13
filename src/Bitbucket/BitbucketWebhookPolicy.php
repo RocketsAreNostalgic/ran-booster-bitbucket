@@ -97,6 +97,16 @@ final readonly class BitbucketWebhookPolicy implements ProviderWebhookPolicy {
 		return 0 === strcasecmp( trim( $target, '/' ), trim( $repository_locator, '/' ) );
 	}
 
+	public function repository_webhook_settings_url( string $locator ): string {
+		$coordinates = BitbucketRepositoryCoordinates::from_full_name( $locator );
+
+		return 'https://bitbucket.org/'
+			. rawurlencode( $coordinates->get_workspace() )
+			. '/'
+			. rawurlencode( $coordinates->get_repository_slug() )
+			. '/admin/webhooks';
+	}
+
 	private function assert_secret( #[SensitiveParameter] string $secret ): void {
 		if ( strlen( $secret ) < 32 || strlen( $secret ) > 512 || 1 === preg_match( '/[\x00-\x1F\x7F]/', $secret ) ) {
 			throw new RuntimeException( 'Webhook secrets must contain 32 to 512 bytes without control characters.' );

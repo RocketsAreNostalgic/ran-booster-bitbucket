@@ -24,6 +24,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+if ( ! defined( 'RAN_BOOSTER_BITBUCKET_VERSION' ) ) {
+	/* x-release-please-start-version */
+	define( 'RAN_BOOSTER_BITBUCKET_VERSION', '0.1.0-beta.21' );
+	/* x-release-please-end */
+}
+
 require __DIR__ . '/autoload.php';
 
 \RAN\Booster\Bitbucket\Plugin::boot();

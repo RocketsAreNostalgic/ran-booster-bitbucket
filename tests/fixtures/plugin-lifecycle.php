@@ -5,7 +5,7 @@ declare(strict_types=1);
 
 $fixture_mode = $argv[1] ?? '';
 
-if ( ! in_array( $fixture_mode, array( 'provider-fourteen-addon-seventeen', 'provider-fourteen-addon-seventeen-addon-first', 'absent', 'absent-unprivileged', 'provider-twelve-addon-seventeen', 'provider-twelve-addon-seventeen-addon-first', 'provider-thirteen-addon-seventeen', 'provider-thirteen-addon-seventeen-addon-first', 'provider-fifteen-addon-sixteen', 'provider-fifteen-addon-sixteen-addon-first', 'provider-eleven-addon-fifteen', 'provider-eleven-addon-fifteen-addon-first', 'provider-sixteen-addon-seventeen', 'provider-sixteen-addon-seventeen-addon-first', 'provider-fifteen-addon-eighteen', 'provider-fifteen-addon-eighteen-addon-first', 'compatible', 'compatible-core-first', 'compatible-addon-first', 'unsupported-multisite', 'inactive' ), true ) ) {
+if ( ! in_array( $fixture_mode, array( 'provider-fifteen-addon-eighteen', 'provider-fifteen-addon-eighteen-addon-first', 'absent', 'absent-unprivileged', 'provider-thirteen-addon-eighteen', 'provider-thirteen-addon-eighteen-addon-first', 'provider-fourteen-addon-eighteen', 'provider-fourteen-addon-eighteen-addon-first', 'provider-sixteen-addon-seventeen', 'provider-sixteen-addon-seventeen-addon-first', 'provider-fifteen-addon-seventeen', 'provider-fifteen-addon-seventeen-addon-first', 'provider-seventeen-addon-eighteen', 'provider-seventeen-addon-eighteen-addon-first', 'provider-sixteen-addon-nineteen', 'provider-sixteen-addon-nineteen-addon-first', 'compatible', 'compatible-core-first', 'compatible-addon-first', 'unsupported-multisite', 'inactive' ), true ) ) {
 	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Standalone CLI reports diagnostics to its standard stream without WordPress.
 	fwrite( STDERR, "A valid lifecycle mode is required.\n" );
 	exit( 2 );
@@ -29,8 +29,8 @@ spl_autoload_register(
 $add_on_loaded                      = false;
 $markers_defined_when_add_on_loaded = null;
 $compatible_modes                   = array( 'compatible', 'compatible-core-first', 'compatible-addon-first', 'unsupported-multisite' );
-$incompatible_modes                 = array( 'provider-fourteen-addon-seventeen', 'provider-fourteen-addon-seventeen-addon-first', 'provider-sixteen-addon-seventeen', 'provider-sixteen-addon-seventeen-addon-first', 'provider-fifteen-addon-eighteen', 'provider-fifteen-addon-eighteen-addon-first', 'provider-twelve-addon-seventeen', 'provider-twelve-addon-seventeen-addon-first', 'provider-thirteen-addon-seventeen', 'provider-thirteen-addon-seventeen-addon-first', 'provider-fifteen-addon-sixteen', 'provider-fifteen-addon-sixteen-addon-first', 'provider-eleven-addon-fifteen', 'provider-eleven-addon-fifteen-addon-first' );
-$add_on_first_modes                 = array( 'provider-fourteen-addon-seventeen-addon-first', 'provider-sixteen-addon-seventeen-addon-first', 'provider-fifteen-addon-eighteen-addon-first', 'compatible-addon-first', 'provider-twelve-addon-seventeen-addon-first', 'provider-thirteen-addon-seventeen-addon-first', 'provider-fifteen-addon-sixteen-addon-first', 'provider-eleven-addon-fifteen-addon-first' );
+$incompatible_modes                 = array( 'provider-fifteen-addon-eighteen', 'provider-fifteen-addon-eighteen-addon-first', 'provider-seventeen-addon-eighteen', 'provider-seventeen-addon-eighteen-addon-first', 'provider-sixteen-addon-nineteen', 'provider-sixteen-addon-nineteen-addon-first', 'provider-thirteen-addon-eighteen', 'provider-thirteen-addon-eighteen-addon-first', 'provider-fourteen-addon-eighteen', 'provider-fourteen-addon-eighteen-addon-first', 'provider-sixteen-addon-seventeen', 'provider-sixteen-addon-seventeen-addon-first', 'provider-fifteen-addon-seventeen', 'provider-fifteen-addon-seventeen-addon-first' );
+$add_on_first_modes                 = array( 'provider-fifteen-addon-eighteen-addon-first', 'provider-seventeen-addon-eighteen-addon-first', 'provider-sixteen-addon-nineteen-addon-first', 'compatible-addon-first', 'provider-thirteen-addon-eighteen-addon-first', 'provider-fourteen-addon-eighteen-addon-first', 'provider-sixteen-addon-seventeen-addon-first', 'provider-fifteen-addon-seventeen-addon-first' );
 $core_backed_modes                  = array_merge( $compatible_modes, $incompatible_modes );
 $load_add_on                        = static function () use ( &$add_on_loaded, &$markers_defined_when_add_on_loaded ): void {
 	$markers_defined_when_add_on_loaded = defined( 'RAN_BOOSTER_PROVIDER_API_VERSION' )
@@ -160,14 +160,14 @@ if ( in_array( $fixture_mode, $core_backed_modes, true ) ) {
 	}
 	require $core_autoload;
 	$api_versions = match ( $fixture_mode ) {
-		'provider-sixteen-addon-seventeen', 'provider-sixteen-addon-seventeen-addon-first' => array( 16, 17 ),
-		'provider-fourteen-addon-seventeen', 'provider-fourteen-addon-seventeen-addon-first' => array( 14, 17 ),
+		'provider-seventeen-addon-eighteen', 'provider-seventeen-addon-eighteen-addon-first' => array( 17, 18 ),
 		'provider-fifteen-addon-eighteen', 'provider-fifteen-addon-eighteen-addon-first' => array( 15, 18 ),
-		'provider-thirteen-addon-seventeen', 'provider-thirteen-addon-seventeen-addon-first' => array( 13, 17 ),
-		'provider-fifteen-addon-sixteen', 'provider-fifteen-addon-sixteen-addon-first' => array( 15, 16 ),
-		'provider-eleven-addon-fifteen', 'provider-eleven-addon-fifteen-addon-first' => array( 11, 15 ),
-		'provider-twelve-addon-seventeen', 'provider-twelve-addon-seventeen-addon-first' => array( 12, 17 ),
-		default => array( 15, 17 ),
+		'provider-sixteen-addon-nineteen', 'provider-sixteen-addon-nineteen-addon-first' => array( 16, 19 ),
+		'provider-fourteen-addon-eighteen', 'provider-fourteen-addon-eighteen-addon-first' => array( 14, 18 ),
+		'provider-sixteen-addon-seventeen', 'provider-sixteen-addon-seventeen-addon-first' => array( 16, 17 ),
+		'provider-fifteen-addon-seventeen', 'provider-fifteen-addon-seventeen-addon-first' => array( 15, 17 ),
+		'provider-thirteen-addon-eighteen', 'provider-thirteen-addon-eighteen-addon-first' => array( 13, 18 ),
+		default => array( 16, 18 ),
 	};
 	// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- This fixture exercises the exact foreign WordPress/Core contract name.
 	define( 'RAN_BOOSTER_PROVIDER_API_VERSION', $api_versions[0] );
@@ -208,29 +208,38 @@ if ( array() !== $notice_callbacks ) {
 	$notice = (string) ob_get_clean();
 }
 $result = array(
-	'provider_callbacks'              => count( $callbacks ),
-	'documentation_filters'           => count( $documentation_filters ),
-	'documentation_sections'          => count( $documentation_sections ),
-	'documentation'                   => $documentation,
-	'compatibility_notice'            => $notice,
-	'admin_interaction_callbacks'     => count( $admin_interaction_callbacks ),
-	'admin_interaction_api_version'   => defined( 'RAN_BOOSTER_ADMIN_INTERACTION_API_VERSION' )
+	'provider_callbacks'                 => count( $callbacks ),
+	'documentation_filters'              => count( $documentation_filters ),
+	'documentation_sections'             => count( $documentation_sections ),
+	'documentation'                      => $documentation,
+	'compatibility_notice'               => $notice,
+	'admin_interaction_callbacks'        => count( $admin_interaction_callbacks ),
+	'admin_interaction_api_version'      => defined( 'RAN_BOOSTER_ADMIN_INTERACTION_API_VERSION' )
 		? RAN_BOOSTER_ADMIN_INTERACTION_API_VERSION
 		: null,
-	'markers_defined_when_loaded'     => $markers_defined_when_add_on_loaded,
-	'provider_loaded'                 => class_exists( 'RAN\\Booster\\Bitbucket\\BitbucketProvider', false ),
-	'registered'                      => false,
-	'provider_code'                   => '',
-	'credential_store_was_scoped'     => false,
-	'delivery_evidence_was_scoped'    => false,
-	'owner_requires_managed_target'   => false,
-	'navigation_slot'                 => 0,
-	'credential_store_reads'          => 0,
-	'implements_release_capabilities' => array(),
-	'implements_webhook_fitness'      => false,
-	'implements_webhook_management'   => false,
-	'remote_calls'                    => 0,
-	'operation_locator'               => '',
+	'markers_defined_when_loaded'        => $markers_defined_when_add_on_loaded,
+	'provider_loaded'                    => class_exists( 'RAN\\Booster\\Bitbucket\\BitbucketProvider', false ),
+	'registered'                         => false,
+	'provider_code'                      => '',
+	'credential_store_was_scoped'        => false,
+	'delivery_evidence_was_scoped'       => false,
+	'owner_requires_managed_target'      => false,
+	'navigation_slot'                    => 0,
+	'credential_store_reads'             => 0,
+	'implements_release_capabilities'    => array(),
+	'implements_webhook_lifecycle'       => false,
+	'credential_fields_host_determining' => array(),
+	'releases_documentation_url'         => null,
+	'extension_version'                  => null,
+	'extension_homepage_url'             => null,
+	'extension_support_url'              => null,
+	'extension_short_label'              => null,
+	'extension_icon_view_box'            => null,
+	'extension_primary_color'            => null,
+	'extension_secondary_color'          => null,
+	'extension_icon_path_count'          => 0,
+	'remote_calls'                       => 0,
+	'operation_locator'                  => '',
 );
 
 if ( in_array( $fixture_mode, $core_backed_modes, true ) ) {
@@ -249,12 +258,6 @@ if ( in_array( $fixture_mode, $core_backed_modes, true ) ) {
 
 			return null;
 		}
-
-		public function has_webhook_profile(): bool {
-			++$this->reads;
-
-			return false;
-		}
 	};
 	$registry = new \RAN\RepositoryProvider\ProviderRegistry(
 		array(),
@@ -271,6 +274,10 @@ if ( in_array( $fixture_mode, $core_backed_modes, true ) ) {
 				public function latest_authenticated_delivery(): ?\RAN\RepositoryProvider\AuthenticatedWebhookDeliveryEvidence {
 					return null;
 				}
+
+				public function has_webhook_profile(): bool {
+					return false;
+				}
 			};
 		},
 		new \RAN\RepositoryProvider\ProviderRegistrationContext( static fn (): int => 52_428_800 )
@@ -285,18 +292,31 @@ if ( in_array( $fixture_mode, $core_backed_modes, true ) ) {
 		$result['owner_requires_managed_target']   = $metadata->admin?->get_webhook_scope( 'owner' )->requires_managed_target ?? false;
 		$result['navigation_slot']                 = $metadata->admin?->navigation->slot ?? 0;
 		$result['implements_release_capabilities'] = array(
-			$provider instanceof \RAN\RepositoryProvider\RepositoryReleaseMetadata,
-			$provider instanceof \RAN\RepositoryProvider\RepositoryReleaseCandidateListing,
-			$provider instanceof \RAN\RepositoryProvider\RepositoryReleaseInspector,
-			$provider instanceof \RAN\RepositoryProvider\RepositoryReleaseAcquirer,
-			$provider instanceof \RAN\RepositoryProvider\RepositoryReleaseNativeTargets,
+			$provider instanceof \RAN\RepositoryProvider\RepositoryReleaseSupport,
 		);
-		$result['implements_webhook_fitness']      = $provider instanceof \RAN\RepositoryProvider\RepositoryWebhookFitness;
-		$result['implements_webhook_management']   = $provider instanceof \RAN\RepositoryProvider\RepositoryWebhookManagement;
-		$repository                                = $provider->resolve_repository(
+		$result['implements_webhook_lifecycle']    = $provider instanceof \RAN\RepositoryProvider\RepositoryWebhookLifecycle;
+		$host_determining                          = array();
+		foreach ( $metadata->admin->credential_kinds ?? array() as $kind ) {
+			foreach ( $kind->fields as $field ) {
+				$host_determining[ $field->key ] = $field->host_determining;
+			}
+		}
+		$result['credential_fields_host_determining'] = $host_determining;
+		$result['releases_documentation_url']         = $metadata->admin?->setup?->releases_documentation_url;
+		$result['extension_version']                  = $metadata->extension?->version;
+		$result['extension_homepage_url']             = $metadata->extension?->homepage_url;
+		$result['extension_support_url']              = $metadata->extension?->support_url;
+		$result['extension_short_label']              = $metadata->extension?->short_label;
+		$result['extension_icon_view_box']            = $metadata->extension?->icon_view_box;
+		$result['extension_primary_color']            = $metadata->extension?->primary_color;
+		$result['extension_secondary_color']          = $metadata->extension?->secondary_color;
+		$result['extension_icon_path_count']          = is_array( $metadata->extension?->icon_paths )
+			? count( $metadata->extension->icon_paths )
+			: 0;
+		$repository                                   = $provider->resolve_repository(
 			new \RAN\RepositoryProvider\RepositoryLookupRequest( 'example/reference-plugin', null, true )
 		);
-		$result['operation_locator']               = $repository->locator;
+		$result['operation_locator']                  = $repository->locator;
 	}
 	$result['credential_store_reads'] = $store->reads;
 } elseif ( array() !== $callbacks ) {

@@ -10,7 +10,6 @@ use RAN\RepositoryProvider\AuthenticatedWebhookDeliveryEvidenceReader;
 use RAN\RepositoryProvider\GitReferenceSyntax;
 use RAN\RepositoryProvider\ProviderCode;
 use RAN\RepositoryProvider\ProviderDiagnosticResult;
-use RAN\RepositoryProvider\ProviderWebhookProfileReader;
 use RAN\RepositoryProvider\ProviderWebhookPolicy;
 use RAN\RepositoryProvider\PushEvent;
 use RAN\RepositoryProvider\WebhookEnvelope;
@@ -27,8 +26,7 @@ final readonly class BitbucketWebhookNormalizer implements WebhookNormalizer {
 	private BitbucketWebhookPolicy $policy;
 
 	public function __construct(
-		private ProviderWebhookProfileReader $webhook_profiles,
-		private ?AuthenticatedWebhookDeliveryEvidenceReader $delivery_evidence = null
+		private AuthenticatedWebhookDeliveryEvidenceReader $delivery_evidence
 	) {
 		$this->policy = new BitbucketWebhookPolicy();
 	}
@@ -39,7 +37,7 @@ final readonly class BitbucketWebhookNormalizer implements WebhookNormalizer {
 
 	public function diagnose_webhook_readiness(): ProviderDiagnosticResult {
 		try {
-			if ( ! $this->webhook_profiles->has_webhook_profile() ) {
+			if ( ! $this->delivery_evidence->has_webhook_profile() ) {
 				return new ProviderDiagnosticResult(
 					ProviderDiagnosticResult::NOT_CONFIGURED,
 					'bb.webhook.not_configured',
@@ -55,10 +53,6 @@ final readonly class BitbucketWebhookNormalizer implements WebhookNormalizer {
 				'Check the credential sidecar and save the Bitbucket webhook configuration again.',
 				$failure
 			);
-		}
-
-		if ( null === $this->delivery_evidence ) {
-			return $this->unverified_delivery_result();
 		}
 
 		try {

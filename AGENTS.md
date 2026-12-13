@@ -4,13 +4,13 @@ This repository is a dependent RAN Booster add-on, not a standalone plugin.
 
 ## Runtime contract
 
-- RAN Booster is required. This add-on supports exactly Provider API `15` and the official-suite Add-on API `17` generation, WordPress 7.0+, and PHP 8.2+; PHP 8.4 is recommended, not required.
-- The exact tag, tag-target commit, and archive-source commit in `extra.ran-booster-core-certification` identify the immutable beta.35 Core release used for API 15 released-host qualification. It is not a second runtime version gate: if Core keeps the same published Provider API 15 / Add-on API 17 generation, the add-on must rely on that public compatibility contract rather than infer a private minimum version from unchanged interfaces.
-- Provider API `15` supplies bounded activity progress through ArchiveRequest. Diagnostics retain bounded typed results; do not add a general logging channel or local fallback.
-- Bitbucket does not claim the optional webhook fitness or management capabilities. Keep its existing provider behavior unchanged until a separately reviewed provider implementation proves those operations.
+- RAN Booster is required. This add-on supports exactly Provider API `16` and the official-suite Add-on API `18` generation, WordPress 7.0+, and PHP 8.2+; PHP 8.4 is recommended, not required.
+- The exact tag, tag-target commit, and archive-source commit in `extra.ran-booster-core-certification` identify the immutable beta.55 Core release used for API 16 released-host qualification. It is not a second runtime version gate: if Core keeps the same published Provider API 16 / Add-on API 18 generation, the add-on must rely on that public compatibility contract rather than infer a private minimum version from unchanged interfaces.
+- Provider API `16` supplies bounded activity progress through ArchiveRequest. Diagnostics retain bounded typed results; do not add a general logging channel or local fallback.
+- Bitbucket does not claim the optional `RepositoryWebhookLifecycle` capability. Keep its existing provider behavior unchanged until a separately reviewed provider implementation proves those operations.
 - On a missing or incompatible Core, register no provider, make no remote calls, and render only the safe administrator compatibility notice.
 - The add-on may intentionally use public RAN Booster runtime classes through Core's shipped production autoloader after the runtime API guard. Do not vendor, copy, or ship RAN Booster production or test code.
-- Do not read Core sidecar paths, persist credentials, assume deployment authority, or reach into Core container/storage internals. Provider credentials arrive only through `ProviderCredentialStore`; authenticated delivery diagnostics use only the provider-bound `AuthenticatedWebhookDeliveryEvidenceReader` supplied by Provider API 15 registration.
+- Do not read Core sidecar paths, persist credentials, assume deployment authority, or reach into Core container/storage internals. Provider credentials arrive only through `ProviderCredentialStore`; authenticated delivery diagnostics and webhook-profile presence checks use only the provider-bound `AuthenticatedWebhookDeliveryEvidenceReader` supplied by Provider API 16 registration.
 - The add-on owns one non-interactive guide at
   `ran_booster_documentation_sections_after_provider_bb`. It receives only the
   canonical documentation URL and administration scope, imports no Core
@@ -20,7 +20,7 @@ This repository is a dependent RAN Booster add-on, not a standalone plugin.
 ## Development and release
 
 - Released certification tests require the exact sibling Core checkout recorded in `extra.ran-booster-core-certification`. Set `RAN_BOOSTER_CORE_PATH` only when that checkout lives elsewhere.
-- Quality and local host checks use default released mode against the exact beta.35 certification tuple. Leave `RAN_BOOSTER_CORE_TEST_MODE` unset. Explicit candidate mode remains a test-only facility for separately reviewed source changes, using `extra.ran-booster-core-candidate`; it never certifies publication. Release admission requires the immutable released host and installed proof. No candidate-to-release fallback is permitted.
+- Quality and local host checks use default released mode against the exact beta.55 certification tuple. Leave `RAN_BOOSTER_CORE_TEST_MODE` unset. Explicit candidate mode remains a test-only facility for separately reviewed source changes, using `extra.ran-booster-core-candidate`; it never certifies publication. Release admission requires the immutable released host and installed proof. No candidate-to-release fallback is permitted.
 - Bitbucket tests consume Core's shipped `autoload.php` and public production contracts. Install only the exact configured Core checkout's locked production Composer dependencies with `composer install --no-dev`; do not install Core development dependencies or import Core-owned test fixtures.
 - The coverage guard rejects PHPCS include/exclude selectors and `phpcs-only`/`phpcbf-only` attributes: file discovery alone cannot certify active diagnostics. Its existing workflow controls exercise real future-file diagnostics under command-conditional rules and default, absolute and relative include patterns.
 - Run `composer install` and `composer check` for the Core-independent source-quality contract, including maintained-PHP coverage drift and its negative controls. PHPCS/PHPCBF cover product, tests and CLI PHP through the same profile; PHPStan keeps product analysis at level 8 and directly analyzes maintained development PHP at level 8 in a separate symbol environment. Owned inherited methods and locals are enforced, and blanket suppressions are rejected by the token guard. Preserve diagnostic-specific foreign/CLI exceptions and their explanations. With the exact configured Core checkout available through `RAN_BOOSTER_CORE_PATH` and its generated production dependency autoloader identified by `RAN_BOOSTER_CORE_VENDOR_AUTOLOAD`, run `composer check:host` for blocking level-8 analysis, Core-backed unit tests and the candidate contract; `composer analyze` runs the same required PHPStan gate separately and `composer build:release` remains the release-archive command. The add-on owns all PHP tooling in its own `vendor/`; Core is a production-contract fixture, not a packaged or development dependency.
@@ -69,7 +69,7 @@ the existing webhook success/failure cases preserve the fixture exercise.
 PHPCS/PHPCBF and the suppression inventory include the existing HTTP `.stub`
 contract too. Its sole prefix exception is the exact `wp_remote_get` declaration,
 whose foreign identity is required by PHPStan. The adjacent-declaration and broad
-annotation controls protect that boundary. All 50 maintained PHP-bearing files
+annotation controls protect that boundary. All 53 maintained PHP-bearing files
 are now selected by both analysis and standards; accepted exception disposition
 remains separate from mechanical gate success.
 

@@ -45,10 +45,11 @@ if ( false === $addon || false === $core
 	throw new RuntimeException( 'The installed plugins did not load in the requested order.' );
 }
 
-if ( ! defined( 'RAN_BOOSTER_PROVIDER_API_VERSION' ) || 15 !== RAN_BOOSTER_PROVIDER_API_VERSION
-	|| ! defined( 'RAN_BOOSTER_ADDON_API_VERSION' ) || 17 !== RAN_BOOSTER_ADDON_API_VERSION
+if ( ! defined( 'RAN_BOOSTER_PROVIDER_API_VERSION' ) || 16 !== RAN_BOOSTER_PROVIDER_API_VERSION
+	|| ! defined( 'RAN_BOOSTER_ADDON_API_VERSION' ) || 18 !== RAN_BOOSTER_ADDON_API_VERSION
 	|| ! interface_exists( RAN\RepositoryProvider\AuthenticatedWebhookDeliveryEvidenceReader::class )
 	|| ! class_exists( RAN\RepositoryProvider\ProviderRegistrationContext::class )
+	|| ! class_exists( RAN\Extension\ExtensionMetadata::class )
 ) {
 	throw new RuntimeException( 'The required Core provider contract is unavailable.' );
 }
@@ -81,10 +82,6 @@ $store                    = new class() implements RAN\RepositoryProvider\Provid
 	public function credential_material( ?string $id = null ): ?array {
 		return null;
 	}
-
-	public function has_webhook_profile(): bool {
-		return true;
-	}
 };
 $registry                 = new RAN\RepositoryProvider\ProviderRegistry(
 	array(),
@@ -106,6 +103,10 @@ $registry                 = new RAN\RepositoryProvider\ProviderRegistry(
 					true
 				);
 			}
+
+			public function has_webhook_profile(): bool {
+				return true;
+			}
 		};
 	},
 	new RAN\RepositoryProvider\ProviderRegistrationContext( static fn (): int => 52_428_800 )
@@ -124,16 +125,26 @@ if ( 1 !== count( array_filter( $providers, static fn( string $code ): bool => '
 	throw new RuntimeException( 'The installed Bitbucket provider did not register exactly once.' );
 }
 $provider = $registry->get( 'bb' );
-if ( 'bb' !== $provider->get_metadata()->code->value
-	|| $provider instanceof RAN\RepositoryProvider\RepositoryReleaseMetadata
-	|| $provider instanceof RAN\RepositoryProvider\RepositoryReleaseCandidateListing
-	|| $provider instanceof RAN\RepositoryProvider\RepositoryReleaseInspector
-	|| $provider instanceof RAN\RepositoryProvider\RepositoryReleaseAcquirer
-	|| $provider instanceof RAN\RepositoryProvider\RepositoryReleaseNativeTargets
-	|| $provider instanceof RAN\RepositoryProvider\RepositoryWebhookFitness
-	|| $provider instanceof RAN\RepositoryProvider\RepositoryWebhookManagement
+$metadata = $provider->get_metadata();
+if ( 'bb' !== $metadata->code->value
+	|| $provider instanceof RAN\RepositoryProvider\RepositoryReleaseSupport
+	|| $provider instanceof RAN\RepositoryProvider\RepositoryWebhookLifecycle
 ) {
 	throw new RuntimeException( 'The installed Bitbucket provider capability contract is invalid.' );
+}
+if ( ! $metadata->extension instanceof RAN\Extension\ExtensionMetadata
+	|| $expected_version !== $metadata->extension->version
+	|| 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket' !== $metadata->extension->homepage_url
+	|| 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues' !== $metadata->extension->support_url
+	|| 'Bitbucket' !== $metadata->extension->short_label
+	|| '0 0 24 24' !== $metadata->extension->icon_view_box
+	|| '#0052cc' !== $metadata->extension->primary_color
+	|| '#2684ff' !== $metadata->extension->secondary_color
+	|| ! is_array( $metadata->extension->icon_paths )
+	|| 1 !== count( $metadata->extension->icon_paths )
+	|| null !== $metadata->admin?->setup?->releases_documentation_url
+) {
+	throw new RuntimeException( 'The installed Bitbucket provider metadata contract is invalid.' );
 }
 
 $webhooks   = $registry->require_capability( 'bb', RAN\RepositoryProvider\WebhookNormalizer::class );
