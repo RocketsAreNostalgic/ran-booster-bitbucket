@@ -156,9 +156,13 @@ if ( ( $source_composer['support']['source'] ?? null ) !== RAN_BOOSTER_BITBUCKET
 }
 
 preg_match( '/^[[:space:]]*\*[[:space:]]*Version:[[:space:]]*([^[:space:]]+)[[:space:]]*$/m', $source_plugin, $plugin_version );
+preg_match( "/^[[:space:]]*define\\([[:space:]]*'RAN_BOOSTER_BITBUCKET_VERSION',[[:space:]]*'([^']+)'[[:space:]]*\\);/m", $source_plugin, $constant_version );
 preg_match( '/^Stable tag:[[:space:]]*([^[:space:]]+)[[:space:]]*$/m', $source_readme, $readme_version );
-if ( '' === ( $plugin_version[1] ?? '' ) || ( $readme_version[1] ?? null ) !== $plugin_version[1] ) {
-	ran_booster_bitbucket_fail( 'Source plugin header and readme version must match.' );
+if ( '' === ( $plugin_version[1] ?? '' )
+	|| ( $constant_version[1] ?? null ) !== $plugin_version[1]
+	|| ( $readme_version[1] ?? null ) !== $plugin_version[1]
+) {
+	ran_booster_bitbucket_fail( 'Source plugin header, version constant, and readme version must match.' );
 }
 if ( 'ran-booster-bitbucket-' . $plugin_version[1] . '.zip' !== $archive_name ) {
 	ran_booster_bitbucket_fail( 'Archive filename does not match the source version.' );
@@ -262,9 +266,9 @@ $security       = $actual_files[ RAN_BOOSTER_BITBUCKET_PACKAGE_ROOT . 'SECURITY.
 $composition    = $actual_files[ RAN_BOOSTER_BITBUCKET_PACKAGE_ROOT . 'src/Bitbucket/Plugin.php' ];
 if ( ! str_contains( $fixture_plugin, '\\RAN\\Booster\\Bitbucket\\Plugin::boot();' )
 	|| ! str_contains( $composition, 'RAN_BOOSTER_PROVIDER_API_VERSION' )
-	|| ! str_contains( $composition, '15 === RAN_BOOSTER_PROVIDER_API_VERSION' )
+	|| ! str_contains( $composition, '16 === RAN_BOOSTER_PROVIDER_API_VERSION' )
 	|| ! str_contains( $composition, 'RAN_BOOSTER_ADDON_API_VERSION' )
-	|| ! str_contains( $composition, '17 === RAN_BOOSTER_ADDON_API_VERSION' )
+	|| ! str_contains( $composition, '18 === RAN_BOOSTER_ADDON_API_VERSION' )
 	|| ! str_contains( $composition, 'ProviderRegistrationContext $registration_context' )
 	|| ! str_contains( $composition, 'ran_booster_documentation_sections_after_provider_bb' )
 	|| ! str_contains( $composition, 'ran-booster-documentation-bitbucket-cloud' )

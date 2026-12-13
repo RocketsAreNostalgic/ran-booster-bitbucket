@@ -10,7 +10,6 @@ use RAN\RepositoryProvider\AuthenticatedWebhookDeliveryEvidence;
 use RAN\RepositoryProvider\AuthenticatedWebhookDeliveryEvidenceReader;
 use RAN\RepositoryProvider\ProviderCode;
 use RAN\RepositoryProvider\ProviderDiagnosticResult;
-use RAN\RepositoryProvider\ProviderWebhookProfileReader;
 
 final class BitbucketWebhookDeliveryEvidenceTest extends TestCase {
 	public function test_matched_authenticated_delivery_passes_readiness(): void {
@@ -40,11 +39,6 @@ final class BitbucketWebhookDeliveryEvidenceTest extends TestCase {
 	}
 
 	public function test_unavailable_delivery_evidence_fails_closed_without_exception_text(): void {
-		$profiles = new class() implements ProviderWebhookProfileReader {
-			public function has_webhook_profile(): bool {
-				return true;
-			}
-		};
 		$failure  = new \RuntimeException( 'private-delivery-evidence-canary', 57 );
 		$evidence = new class( $failure ) implements AuthenticatedWebhookDeliveryEvidenceReader {
 			public function __construct( private \RuntimeException $failure ) {}
@@ -52,8 +46,12 @@ final class BitbucketWebhookDeliveryEvidenceTest extends TestCase {
 			public function latest_authenticated_delivery(): ?AuthenticatedWebhookDeliveryEvidence {
 				throw $this->failure;
 			}
+
+			public function has_webhook_profile(): bool {
+				return true;
+			}
 		};
-		$result   = ( new BitbucketWebhookNormalizer( $profiles, $evidence ) )->diagnose_webhook_readiness();
+		$result   = ( new BitbucketWebhookNormalizer( $evidence ) )->diagnose_webhook_readiness();
 		$output   = implode( ' ', $result->to_array() );
 
 		self::assertSame( ProviderDiagnosticResult::FAILED, $result->status );
@@ -64,20 +62,40 @@ final class BitbucketWebhookDeliveryEvidenceTest extends TestCase {
 		self::assertStringNotContainsString( 'private-delivery-evidence-canary', $output );
 	}
 
-	private function normalizer( ?AuthenticatedWebhookDeliveryEvidence $delivery ): BitbucketWebhookNormalizer {
-		$profiles = new class() implements ProviderWebhookProfileReader {
+	public function test_missing_webhook_profile_short_circuits_before_reading_delivery_evidence(): void {
+		$evidence = new class() implements AuthenticatedWebhookDeliveryEvidenceReader {
+			public int $delivery_reads = 0;
+
+			public function latest_authenticated_delivery(): ?AuthenticatedWebhookDeliveryEvidence {
+				++$this->delivery_reads;
+
+				return null;
+			}
+
 			public function has_webhook_profile(): bool {
-				return true;
+				return false;
 			}
 		};
+		$result   = ( new BitbucketWebhookNormalizer( $evidence ) )->diagnose_webhook_readiness();
+
+		self::assertSame( ProviderDiagnosticResult::NOT_CONFIGURED, $result->status );
+		self::assertSame( 'bb.webhook.not_configured', $result->code );
+		self::assertSame( 0, $evidence->delivery_reads );
+	}
+
+	private function normalizer( ?AuthenticatedWebhookDeliveryEvidence $delivery ): BitbucketWebhookNormalizer {
 		$evidence = new class( $delivery ) implements AuthenticatedWebhookDeliveryEvidenceReader {
 			public function __construct( private ?AuthenticatedWebhookDeliveryEvidence $delivery ) {}
 
 			public function latest_authenticated_delivery(): ?AuthenticatedWebhookDeliveryEvidence {
 				return $this->delivery;
 			}
+
+			public function has_webhook_profile(): bool {
+				return true;
+			}
 		};
 
-		return new BitbucketWebhookNormalizer( webhook_profiles: $profiles, delivery_evidence: $evidence );
+		return new BitbucketWebhookNormalizer( delivery_evidence: $evidence );
 	}
 }

@@ -17,6 +17,8 @@ use RAN\Booster\Bitbucket\BitbucketDiagnostics;
 use RAN\Booster\Bitbucket\BitbucketProvider;
 use RAN\Booster\Bitbucket\BitbucketRepositoryBrowser;
 use RAN\Booster\Bitbucket\BitbucketWebhookNormalizer;
+use RAN\RepositoryProvider\AuthenticatedWebhookDeliveryEvidence;
+use RAN\RepositoryProvider\ProviderBoundWebhookDeliveryEvidenceReader;
 use RAN\RepositoryProvider\ProviderCode;
 use RAN\RepositoryProvider\ProviderDiagnosticRequest;
 use RAN\RepositoryProvider\ProviderDiagnosticResult;
@@ -63,7 +65,13 @@ final class BitbucketDiagnosticsBoundaryTest extends TestCase {
 			new BitbucketCredentialValidator( $loader, $api ),
 			new BitbucketRepositoryBrowser( $loader, $api ),
 			new BitbucketArchivePreparer( $loader, $api ),
-			new BitbucketWebhookNormalizer( $store )
+			new BitbucketWebhookNormalizer(
+				new ProviderBoundWebhookDeliveryEvidenceReader(
+					ProviderCode::parse( 'bb' ),
+					static fn (): ?AuthenticatedWebhookDeliveryEvidence => null,
+					static fn (): bool => false
+				)
+			)
 		);
 
 		$results = $provider->get_provider_diagnostics()->diagnose( new ProviderDiagnosticRequest() );

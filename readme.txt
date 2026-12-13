@@ -3,14 +3,14 @@ Contributors: rocketsarenostalgic
 Tags: git, deploy, deployment, bitbucket
 Requires at least: 7.0
 Tested up to: 7.0
-Requires PHP: 8.2
+Requires PHP: 8.3
 <!-- x-release-please-start-version -->
 Stable tag: 0.1.0-beta.21
 <!-- x-release-please-end -->
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Bitbucket Cloud provider and operational guide for the coordinated RAN Booster Add-on API 17 generation.
+Bitbucket Cloud provider and operational guide for the coordinated RAN Booster Add-on API 18 generation.
 
 == Description ==
 
@@ -24,8 +24,8 @@ and support.
 This free official add-on is distributed as a verified GitHub release artifact,
 not through WordPress.org. It also serves as the production-shaped reference for
 maintained provider extensions. It performs no provider registration or remote calls when RAN
-Booster Provider API 15 or Add-on API 17 is absent or incompatible. The optional
-webhook fitness and management capabilities are not yet implemented; use the
+Booster Provider API 16 or Add-on API 18 is absent or incompatible. The optional
+webhook lifecycle management capability is not yet implemented; use the
 included manual Bitbucket webhook guidance.
 
 == Installation ==

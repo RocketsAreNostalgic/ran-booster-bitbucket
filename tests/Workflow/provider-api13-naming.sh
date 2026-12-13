@@ -20,10 +20,10 @@ $mapping = [
         'get_webhook_policy', 'diagnose_webhook_readiness', 'validate_credential',
         'browse_repositories', 'get_public_repository_browse_metadata',
         'resolve_repository', 'prepare_archive', 'normalize_webhook',
-        'repository_webhook_settings_url',
     ],
     'BitbucketCredentialPolicy' => [
         'get_provider', 'normalize_credential', 'get_constant_names', 'credential_from_constants',
+        'validate_submitted_credential',
     ],
     'BitbucketCredentialValidator' => ['validate_credential'],
     'BitbucketWebhookNormalizer' => [
@@ -32,6 +32,7 @@ $mapping = [
     'BitbucketWebhookPolicy' => [
         'get_provider', 'get_retained_headers', 'get_signature_header', 'normalize_webhook',
         'get_constant_names', 'webhook_from_constants', 'authorize_webhook', 'repository_target_matches',
+        'repository_webhook_settings_url',
     ],
 ];
 $expected = [];
@@ -85,10 +86,10 @@ foreach ($actual as &$names) {
 unset($names);
 ksort($expected);
 ksort($actual);
-if ($expected !== $actual || array_sum(array_map('count', $actual)) !== 28) {
+if ($expected !== $actual || array_sum(array_map('count', $actual)) !== 29) {
     throw new RuntimeException('Every API-13 declaration must reject its API-12 spelling: ' . json_encode($actual));
 }
-echo "Provider API-13 naming controls passed: maintained product declarations comply; all 28 reverted declarations are blocking errors.\n";
+echo "Provider API-13 naming controls passed: maintained product declarations comply; all 29 reverted declarations are blocking errors.\n";
 PHP
 
 # Qualify the same whole-maintained-PHP profile through its actual Composer commands.

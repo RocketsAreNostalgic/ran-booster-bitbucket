@@ -39,6 +39,7 @@ final class SensitiveParameterCoverageTest extends TestCase {
 		BitbucketCredentialPolicy::class => array(
 			'normalize_credential'           => array( 'metadata', 'secret' ),
 			'credential_from_constants'      => array( 'constants' ),
+			'validate_submitted_credential'  => array( 'metadata', 'secret' ),
 			'required_string'                => array( 'value' ),
 			'has_email_delimiter_or_control' => array( 'email' ),
 			'has_ascii_control'              => array( 'value' ),

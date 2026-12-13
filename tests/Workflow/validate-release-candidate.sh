@@ -33,6 +33,9 @@ cat > "$seed/ran-booster-bitbucket.php" <<'EOF'
  * Plugin Name: Validator Fixture
  * Version: 1.2.3
  */
+if ( ! defined( 'RAN_BOOSTER_BITBUCKET_VERSION' ) ) {
+	define( 'RAN_BOOSTER_BITBUCKET_VERSION', '1.2.3' );
+}
 EOF
 cat > "$seed/readme.txt" <<'EOF'
 === Validator Fixture ===
@@ -50,7 +53,7 @@ prepare_valid() {
 	git -C "$case_dir" config user.name 'Validator Test'
 	git -C "$case_dir" config user.email 'validator@example.invalid'
 	printf '{".":"1.2.4"}\n' > "$case_dir/.release-please-manifest.json"
-	sed -i.bak -E 's/Version: 1\.2\.3/Version: 1.2.4/' "$case_dir/ran-booster-bitbucket.php"
+	sed -i.bak -E -e 's/Version: 1\.2\.3/Version: 1.2.4/' -e "s/'RAN_BOOSTER_BITBUCKET_VERSION', '1\.2\.3'/'RAN_BOOSTER_BITBUCKET_VERSION', '1.2.4'/" "$case_dir/ran-booster-bitbucket.php"
 	rm -f "$case_dir/ran-booster-bitbucket.php.bak"
 	sed -i.bak -E 's/Stable tag: 1\.2\.3/Stable tag: 1.2.4/' "$case_dir/readme.txt"
 	rm -f "$case_dir/readme.txt.bak"
@@ -197,6 +200,11 @@ prepare_valid header-mismatch
 replace_in_case 's/Version: 1\.2\.4/Version: 1.2.5/' ran-booster-bitbucket.php
 amend_case
 expect_invalid header-mismatch
+
+prepare_valid constant-mismatch
+replace_in_case "s/'RAN_BOOSTER_BITBUCKET_VERSION', '1\.2\.4'/'RAN_BOOSTER_BITBUCKET_VERSION', '1.2.5'/" ran-booster-bitbucket.php
+amend_case
+expect_invalid constant-mismatch
 
 prepare_valid stable-tag-mismatch
 replace_in_case 's/Stable tag: 1\.2\.4/Stable tag: 1.2.5/' readme.txt

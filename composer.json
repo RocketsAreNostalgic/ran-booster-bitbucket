@@ -15,12 +15,12 @@
     ],
     "extra": {
         "ran-booster-core-candidate": {
-            "commit": "8ccc7268f0773fa17b28ccac0560c3b3c43f7ef2"
+            "commit": "0e0010da092c4bc53900f27e3ee10d61dcd1366b"
         },
         "ran-booster-core-certification": {
-            "tag": "v1.0.0-beta.35",
-            "commit": "5743df3af0a33c35839aec0bb369a72d084b3d7a",
-            "archive-source-commit": "5743df3af0a33c35839aec0bb369a72d084b3d7a"
+            "tag": "v1.0.0-beta.55",
+            "commit": "0e0010da092c4bc53900f27e3ee10d61dcd1366b",
+            "archive-source-commit": "0e0010da092c4bc53900f27e3ee10d61dcd1366b"
         },
         "ran-booster-extension": {
             "schema": 1,
@@ -31,11 +31,11 @@
             "update-uri": "https://github.com/RocketsAreNostalgic/ran-booster-bitbucket",
             "availability": "free",
             "requires-wordpress": "7.0",
-            "requires-php": "8.2",
+            "requires-php": "8.3",
             "booster-apis": {
                 "required": {
-                    "provider": 15,
-                    "addon": 17
+                    "provider": 16,
+                    "addon": 18
                 },
                 "optional": {}
             },
@@ -47,7 +47,7 @@
         }
     },
     "require": {
-        "php": "^8.2"
+        "php": "^8.3"
     },
     "require-dev": {
         "phpunit/phpunit": "^11.0",

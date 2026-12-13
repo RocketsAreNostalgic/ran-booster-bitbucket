@@ -16,7 +16,9 @@ use RAN\Booster\Bitbucket\BitbucketCredentialValidator;
 use RAN\Booster\Bitbucket\BitbucketProvider;
 use RAN\Booster\Bitbucket\BitbucketRepositoryBrowser;
 use RAN\Booster\Bitbucket\BitbucketWebhookNormalizer;
+use RAN\RepositoryProvider\AuthenticatedWebhookDeliveryEvidence;
 use RAN\RepositoryProvider\CredentialValidationResult;
+use RAN\RepositoryProvider\ProviderBoundWebhookDeliveryEvidenceReader;
 use RAN\RepositoryProvider\ProviderCode;
 use RAN\Secrets\SecretsFile;
 use RuntimeException;
@@ -45,7 +47,13 @@ final class BitbucketCredentialValidatorTest extends TestCase {
 			credential_validator: new BitbucketCredentialValidator( $loader, $api ),
 			browser: new BitbucketRepositoryBrowser( $loader, $api ),
 			archives: new BitbucketArchivePreparer( $loader, $api ),
-			webhooks: new BitbucketWebhookNormalizer( $store )
+			webhooks: new BitbucketWebhookNormalizer(
+				new ProviderBoundWebhookDeliveryEvidenceReader(
+					ProviderCode::parse( 'bb' ),
+					static fn (): ?AuthenticatedWebhookDeliveryEvidence => null,
+					static fn (): bool => false
+				)
+			)
 		);
 		$result   = $provider->validate_credential( 'profile' );
 		$requests = \RAN\Booster\Bitbucket\bitbucket_credential_validation_http_requests();

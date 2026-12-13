@@ -155,7 +155,7 @@ foreach ( $config_nodes as $config_node ) {
 	}
 	$configs[] = array( $config_node->getAttribute( 'name' ), $config_node->getAttribute( 'value' ) );
 }
-if ( array( array( 'minimum_wp_version', '7.0' ), array( 'testVersion', '8.2-' ) ) !== $configs ) {
+if ( array( array( 'minimum_wp_version', '7.0' ), array( 'testVersion', '8.3-' ) ) !== $configs ) {
 	throw new RuntimeException( 'Review PHPCS support or checker configuration before certifying coverage.' );
 }
 $arguments      = array();

@@ -16,10 +16,12 @@ use RAN\Booster\Bitbucket\BitbucketRepositoryBrowser;
 use RAN\Booster\Bitbucket\BitbucketWebhookNormalizer;
 use RAN\Booster\Bitbucket\BitbucketProvider;
 use RAN\Booster\Bitbucket\BitbucketCredentialValidator;
-use RAN\RepositoryProvider\CredentialedPublicRepositoryBrowser;
+use RAN\RepositoryProvider\AuthenticatedWebhookDeliveryEvidence;
+use RAN\RepositoryProvider\ProviderBoundWebhookDeliveryEvidenceReader;
 use RAN\RepositoryProvider\ProviderCode;
 use RAN\RepositoryProvider\RepositoryBrowseRequest;
 use RAN\RepositoryProvider\RepositoryBrowseResult;
+use RAN\RepositoryProvider\RepositoryBrowser;
 use RuntimeException;
 
 final class BitbucketRepositoryBrowserTest extends TestCase {
@@ -73,10 +75,16 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 			new BitbucketCredentialValidator( $loader, $api ),
 			new BitbucketRepositoryBrowser( $loader, $api ),
 			new BitbucketArchivePreparer( $loader, $api ),
-			new BitbucketWebhookNormalizer( $store )
+			new BitbucketWebhookNormalizer(
+				new ProviderBoundWebhookDeliveryEvidenceReader(
+					ProviderCode::parse( 'bb' ),
+					static fn (): ?AuthenticatedWebhookDeliveryEvidence => null,
+					static fn (): bool => false
+				)
+			)
 		);
 
-		self::assertInstanceOf( CredentialedPublicRepositoryBrowser::class, $provider );
+		self::assertInstanceOf( RepositoryBrowser::class, $provider );
 		self::assertTrue( $provider->get_public_repository_browse_metadata()->supports_provider_default_profile );
 	}
 

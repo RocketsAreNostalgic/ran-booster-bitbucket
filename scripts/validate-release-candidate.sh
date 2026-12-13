@@ -31,6 +31,11 @@ plugin_version() {
 		| sed -nE 's/^[[:space:]]*\*[[:space:]]*Version:[[:space:]]*([^[:space:]]+).*/\1/p'
 }
 
+plugin_constant_version() {
+	git show "$1:ran-booster-bitbucket.php" \
+		| sed -nE "s/^[[:space:]]*define\([[:space:]]*'RAN_BOOSTER_BITBUCKET_VERSION',[[:space:]]*'([^']+)'[[:space:]]*\);.*/\1/p"
+}
+
 stable_tag() {
 	git show "$1:readme.txt" \
 		| sed -nE 's/^Stable tag:[[:space:]]*([^[:space:]]+).*/\1/p'
@@ -46,18 +51,24 @@ release_version=$(manifest_version "$release_commit") \
 	|| fail 'release version did not change.'
 [[ "$(plugin_version "$base_commit")" == "$base_version" ]] \
 	|| fail 'base plugin header does not match the base manifest.'
+[[ "$(plugin_constant_version "$base_commit")" == "$base_version" ]] \
+	|| fail 'base plugin version constant does not match the base manifest.'
 [[ "$(stable_tag "$base_commit")" == "$base_version" ]] \
 	|| fail 'base Stable tag does not match the base manifest.'
 [[ "$(plugin_version "$release_commit")" == "$release_version" ]] \
 	|| fail 'release plugin header does not match the release manifest.'
+[[ "$(plugin_constant_version "$release_commit")" == "$release_version" ]] \
+	|| fail 'release plugin version constant does not match the release manifest.'
 [[ "$(stable_tag "$release_commit")" == "$release_version" ]] \
 	|| fail 'release Stable tag does not match the release manifest.'
 
 diff -u \
 	<(git show "$base_commit:ran-booster-bitbucket.php" \
-		| sed -E 's/^([[:space:]]*\*[[:space:]]*Version:).*/\1 __RELEASE_VERSION__/') \
+		| sed -E -e 's/^([[:space:]]*\*[[:space:]]*Version:).*/\1 __RELEASE_VERSION__/' \
+			-e "s/^([[:space:]]*define\([[:space:]]*'RAN_BOOSTER_BITBUCKET_VERSION',[[:space:]]*')[^']+('[[:space:]]*\);.*)/\1__RELEASE_VERSION__\2/") \
 	<(git show "$release_commit:ran-booster-bitbucket.php" \
-		| sed -E 's/^([[:space:]]*\*[[:space:]]*Version:).*/\1 __RELEASE_VERSION__/') \
+		| sed -E -e 's/^([[:space:]]*\*[[:space:]]*Version:).*/\1 __RELEASE_VERSION__/' \
+			-e "s/^([[:space:]]*define\([[:space:]]*'RAN_BOOSTER_BITBUCKET_VERSION',[[:space:]]*')[^']+('[[:space:]]*\);.*)/\1__RELEASE_VERSION__\2/") \
 	>/dev/null \
 	|| fail 'plugin bootstrap changed beyond the generated Version value.'
 

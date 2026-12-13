@@ -7,12 +7,12 @@ Bot-owned Release Please pull requests retain the qualified **Create a merge com
 Pull-request review and green CI remain required evidence, not authority to merge; the owner must explicitly authorize that pull request.
 
 Before proposing a change, run `composer check` for the Core-independent source-quality contract. Host checks use the exact immutable Core release recorded in
-`extra.ran-booster-core-certification`: beta.35 at
-`5743df3af0a33c35839aec0bb369a72d084b3d7a`. Install only its locked production
+`extra.ran-booster-core-certification`: beta.55 at
+`0e0010da092c4bc53900f27e3ee10d61dcd1366b`. Install only its locked production
 dependencies, leave candidate mode unset, and run both host checks and analysis:
 
 ```sh
-git -C ../ran-booster checkout --detach v1.0.0-beta.35
+git -C ../ran-booster checkout --detach v1.0.0-beta.55
 (cd ../ran-booster && composer install --no-dev --no-interaction --prefer-dist --no-progress)
 unset RAN_BOOSTER_CORE_TEST_MODE
 export RAN_BOOSTER_CORE_PATH=../ran-booster
@@ -78,7 +78,7 @@ pass before and after the change. Restoring the old comparison fails the
 configured standards gate, and two clean PHPCBF passes leave source unchanged.
 Owned method/variable naming is enforced across all configured product paths,
 including future classes and classes with inherited or implemented contracts.
-The API 15 contract requires no legacy Core naming exceptions.
+The API 16 contract requires no legacy Core naming exceptions.
 
 ## Production naming enforcement
 
@@ -95,14 +95,14 @@ inherited-signature allowances. PHP magic methods retain their required spelling
 
 ## Provider API connected naming
 
-The historical released Core API 14 generation included the earlier 28 interface method migrations
+The historical released Core API 14 generation included the earlier interface method migrations
 and completed owned parameter, DTO property, request/result method and consumer
-naming, retained by the current API 15 contract. API 15 source qualification uses the exact `extra.ran-booster-core-certification`
+naming, retained by the current API 16 contract. API 16 source qualification uses the exact `extra.ran-booster-core-certification`
 in default released mode. Released-host certification and installed proof remain
 required separately before publication; see `RELEASE.md`.
 
 All obsolete declaration, variable and property naming waivers have been removed.
-`composer test:naming` retains the earlier 28-method negative controls: each old
+`composer test:naming` retains the 29-method negative controls: each old
 spelling is restored in a disposable copy and rejected by `RANOwnedMethods`.
 The broader production PHPCS scope checks the remaining recovered naming, and
 level-8 host analysis checks the exact configured Core source contract.
@@ -119,8 +119,8 @@ No coexistence aliases are provided during beta. Coordinate validation,
 authorization, case-insensitive matching, response bytes/status, wire keys,
 URL/path/query restrictions, HTTP classification, malformed-response guards,
 pagination, repository/ref/commit identity, archive authentication and cleanup
-are preserved. The current runtime requires Provider API 15 and Add-on API 17;
-Workflow V3 is unchanged. Core beta.35 supplies the API 15 released host; installed qualification remains
+are preserved. The current runtime requires Provider API 16 and Add-on API 18.
+Core beta.55 supplies the API 16 released host; installed qualification remains
 a separate publication gate.
 
 ## Blocking host analysis
@@ -228,9 +228,9 @@ by the shared profile because throwing an exception is not rendering output.
 Thirteen redundant local directives are removed; provider error mapping and
 actual output escaping remain unchanged. All other locked packages, the
 required PHPStan level 8 gate were unchanged by that tooling upgrade. The current
-Core certification is beta.35, as recorded above.
+Core certification is beta.55, as recorded above.
 
-Standards and analysis cover all 50 maintained PHP-bearing files, including
+Standards and analysis cover all 53 maintained PHP-bearing files, including
 the HTTP `.stub`. Product and development analysis both require level 8.
 
 Owned test/helper methods and local variables use snake_case, including inherited

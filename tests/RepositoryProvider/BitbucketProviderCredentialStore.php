@@ -20,8 +20,4 @@ final readonly class BitbucketProviderCredentialStore implements ProviderCredent
 	public function credential_material( ?string $id = null ): ?array {
 		return $this->secrets->credential_material( 'bb', $id );
 	}
-
-	public function has_webhook_profile(): bool {
-		return array() !== $this->secrets->webhook_materials( 'bb' );
-	}
 }

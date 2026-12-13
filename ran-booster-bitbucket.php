@@ -8,7 +8,7 @@
  * Version: 0.1.0-beta.21
  * x-release-please-end
  * Requires at least: 7.0
- * Requires PHP: 8.2
+ * Requires PHP: 8.3
  * Requires Plugins: ran-booster
  * Update URI: https://github.com/RocketsAreNostalgic/ran-booster-bitbucket
  * Author: Rockets Are Nostalgic
@@ -22,6 +22,12 @@ declare(strict_types=1);
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
+}
+
+if ( ! defined( 'RAN_BOOSTER_BITBUCKET_VERSION' ) ) {
+	/* x-release-please-start-version */
+	define( 'RAN_BOOSTER_BITBUCKET_VERSION', '0.1.0-beta.21' );
+	/* x-release-please-end */
 }
 
 require __DIR__ . '/autoload.php';

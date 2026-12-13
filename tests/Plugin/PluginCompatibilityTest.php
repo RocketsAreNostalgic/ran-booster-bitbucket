@@ -40,11 +40,11 @@ final class PluginCompatibilityTest extends TestCase {
 				'update-uri'         => 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket',
 				'availability'       => 'free',
 				'requires-wordpress' => '7.0',
-				'requires-php'       => '8.2',
+				'requires-php'       => '8.3',
 				'booster-apis'       => array(
 					'required' => array(
-						'provider' => 15,
-						'addon'    => 17,
+						'provider' => 16,
+						'addon'    => 18,
 					),
 					'optional' => array(),
 				),
@@ -58,8 +58,8 @@ final class PluginCompatibilityTest extends TestCase {
 		);
 		self::assertStringContainsString( 'Plugin Name: RAN Booster Bitbucket Cloud', $entrypoint );
 		self::assertStringContainsString( 'Update URI: https://github.com/RocketsAreNostalgic/ran-booster-bitbucket', $entrypoint );
-		self::assertStringContainsString( '15 === RAN_BOOSTER_PROVIDER_API_VERSION', $plugin );
-		self::assertStringContainsString( '17 === RAN_BOOSTER_ADDON_API_VERSION', $plugin );
+		self::assertStringContainsString( '16 === RAN_BOOSTER_PROVIDER_API_VERSION', $plugin );
+		self::assertStringContainsString( '18 === RAN_BOOSTER_ADDON_API_VERSION', $plugin );
 		$security = file_get_contents( $root . '/SECURITY.md' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local public-support contract.
 		self::assertIsString( $security );
 		self::assertStringContainsString( 'security/advisories/new', $security );
@@ -103,14 +103,20 @@ final class PluginCompatibilityTest extends TestCase {
 			$plugin
 		);
 		self::assertMatchesRegularExpression(
+			"/\\/\\* x-release-please-start-version \\*\\/\\R\\tdefine\\( 'RAN_BOOSTER_BITBUCKET_VERSION', '([^']+)' \\);\\R\\t\\/\\* x-release-please-end \\*\\//",
+			$plugin
+		);
+		self::assertMatchesRegularExpression(
 			'/<!-- x-release-please-start-version -->\\RStable tag: ([^\\s]+)\\R<!-- x-release-please-end -->/',
 			$readme
 		);
 
 		preg_match( '/\\* Version: ([^\\s]+)/', $plugin, $plugin_version );
+		preg_match( "/define\\( 'RAN_BOOSTER_BITBUCKET_VERSION', '([^']+)' \\);/", $plugin, $constant_version );
 		preg_match( '/Stable tag: ([^\\s]+)/', $readme, $readme_version );
 
 		self::assertSame( $manifest['.'], $plugin_version[1] ?? null );
+		self::assertSame( $manifest['.'], $constant_version[1] ?? null );
 		self::assertSame( $manifest['.'], $readme_version[1] ?? null );
 		self::assertArrayNotHasKey( 'version', $composer );
 	}
@@ -137,35 +143,35 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertSame( 0, $result['remote_calls'] );
 	}
 
-	public function test_it_fails_closed_with_provider_api_fourteen_and_current_add_on_api(): void {
-		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-fourteen-addon-seventeen' );
-	}
-
-	public function test_it_fails_closed_with_provider_api_thirteen_and_current_add_on_api(): void {
-		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-thirteen-addon-seventeen' );
-	}
-
-	public function test_it_fails_closed_with_provider_api_twelve_and_current_add_on_api(): void {
-		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-twelve-addon-seventeen' );
-	}
-
-	public function test_it_fails_closed_with_current_provider_and_immediate_old_add_on_api(): void {
-		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-fifteen-addon-sixteen' );
-	}
-
-	public function test_it_fails_closed_with_the_immediate_old_provider_and_add_on_tuple(): void {
-		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-eleven-addon-fifteen' );
-	}
-
-	public function test_it_fails_closed_with_newer_provider_api(): void {
-		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-sixteen-addon-seventeen' );
-	}
-
-	public function test_it_fails_closed_with_newer_add_on_api(): void {
+	public function test_it_fails_closed_with_provider_api_fifteen_and_current_add_on_api(): void {
 		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-fifteen-addon-eighteen' );
 	}
 
-	public function test_it_registers_only_against_provider_api_fifteen_without_claiming_optional_capabilities(): void {
+	public function test_it_fails_closed_with_provider_api_fourteen_and_current_add_on_api(): void {
+		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-fourteen-addon-eighteen' );
+	}
+
+	public function test_it_fails_closed_with_provider_api_thirteen_and_current_add_on_api(): void {
+		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-thirteen-addon-eighteen' );
+	}
+
+	public function test_it_fails_closed_with_current_provider_and_immediate_old_add_on_api(): void {
+		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-sixteen-addon-seventeen' );
+	}
+
+	public function test_it_fails_closed_with_the_immediate_old_provider_and_add_on_tuple(): void {
+		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-fifteen-addon-seventeen' );
+	}
+
+	public function test_it_fails_closed_with_newer_provider_api(): void {
+		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-seventeen-addon-eighteen' );
+	}
+
+	public function test_it_fails_closed_with_newer_add_on_api(): void {
+		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-sixteen-addon-nineteen' );
+	}
+
+	public function test_it_registers_only_against_provider_api_sixteen_without_claiming_optional_capabilities(): void {
 		$result = $this->run_fixture( 'compatible-core-first' );
 
 		self::assertSame( 1, $result['provider_callbacks'] );
@@ -182,9 +188,24 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertTrue( $result['owner_requires_managed_target'] );
 		self::assertSame( 200, $result['navigation_slot'] );
 		self::assertSame( 0, $result['credential_store_reads'] );
-		self::assertSame( array_fill( 0, 5, false ), $result['implements_release_capabilities'] );
-		self::assertFalse( $result['implements_webhook_fitness'] );
-		self::assertFalse( $result['implements_webhook_management'] );
+		self::assertSame( array( false ), $result['implements_release_capabilities'] );
+		self::assertFalse( $result['implements_webhook_lifecycle'] );
+		self::assertSame(
+			array(
+				'workspace' => false,
+				'email'     => false,
+			),
+			$result['credential_fields_host_determining']
+		);
+		self::assertNull( $result['releases_documentation_url'] );
+		self::assertSame( $this->manifest_version(), $result['extension_version'] );
+		self::assertSame( 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket', $result['extension_homepage_url'] );
+		self::assertSame( 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues', $result['extension_support_url'] );
+		self::assertSame( 'Bitbucket', $result['extension_short_label'] );
+		self::assertSame( '0 0 24 24', $result['extension_icon_view_box'] );
+		self::assertSame( '#0052cc', $result['extension_primary_color'] );
+		self::assertSame( '#2684ff', $result['extension_secondary_color'] );
+		self::assertSame( 1, $result['extension_icon_path_count'] );
 		self::assertSame( 1, $result['remote_calls'] );
 		self::assertSame( 'example/reference-plugin', $result['operation_locator'] );
 		self::assertSame( '', $result['compatibility_notice'] );
@@ -207,9 +228,24 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertTrue( $result['owner_requires_managed_target'] );
 		self::assertSame( 200, $result['navigation_slot'] );
 		self::assertSame( 0, $result['credential_store_reads'] );
-		self::assertSame( array_fill( 0, 5, false ), $result['implements_release_capabilities'] );
-		self::assertFalse( $result['implements_webhook_fitness'] );
-		self::assertFalse( $result['implements_webhook_management'] );
+		self::assertSame( array( false ), $result['implements_release_capabilities'] );
+		self::assertFalse( $result['implements_webhook_lifecycle'] );
+		self::assertSame(
+			array(
+				'workspace' => false,
+				'email'     => false,
+			),
+			$result['credential_fields_host_determining']
+		);
+		self::assertNull( $result['releases_documentation_url'] );
+		self::assertSame( $this->manifest_version(), $result['extension_version'] );
+		self::assertSame( 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket', $result['extension_homepage_url'] );
+		self::assertSame( 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues', $result['extension_support_url'] );
+		self::assertSame( 'Bitbucket', $result['extension_short_label'] );
+		self::assertSame( '0 0 24 24', $result['extension_icon_view_box'] );
+		self::assertSame( '#0052cc', $result['extension_primary_color'] );
+		self::assertSame( '#2684ff', $result['extension_secondary_color'] );
+		self::assertSame( 1, $result['extension_icon_path_count'] );
 		self::assertSame( 1, $result['remote_calls'] );
 		self::assertSame( 'example/reference-plugin', $result['operation_locator'] );
 		self::assertSame( '', $result['compatibility_notice'] );
@@ -290,7 +326,7 @@ final class PluginCompatibilityTest extends TestCase {
 		}
 	}
 
-	/** @return array<string, bool|int|string|null|list<bool>> */
+	/** @return array<string, bool|int|string|null|list<bool>|array<string, bool>> */
 	private function run_fixture( string $mode ): array {
 		$fixture = dirname( __DIR__ ) . '/fixtures/plugin-lifecycle.php';
 		$command = escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $fixture ) . ' ' . escapeshellarg( $mode );
@@ -303,5 +339,18 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertIsArray( $result );
 
 		return $result;
+	}
+
+	private function manifest_version(): string {
+		$manifest = json_decode(
+			(string) file_get_contents( dirname( __DIR__, 2 ) . '/.release-please-manifest.json' ), // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local release metadata contract.
+			true,
+			512,
+			JSON_THROW_ON_ERROR
+		);
+		self::assertIsArray( $manifest );
+		self::assertIsString( $manifest['.'] ?? null );
+
+		return $manifest['.'];
 	}
 }
