@@ -3,6 +3,13 @@
 All notable changes are documented here. Release Please maintains released
 sections from Conventional Commits.
 
+## [0.1.0-beta.22](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/compare/v0.1.0-beta.21...v0.1.0-beta.22) (2026-12-13)
+
+
+### Features
+
+* **compat:** adopt Provider API 16, Add-on API 18 and metadata ([#152](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues/152)) ([7fc8123](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/commit/7fc81234de36c7526bfd09a1b6aefee5a1d2882c))
+
 ## [0.1.0-beta.21](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/compare/v0.1.0-beta.20...v0.1.0-beta.21) (2026-11-25)
 
 
