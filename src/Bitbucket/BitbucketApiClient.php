@@ -4,10 +4,18 @@ declare(strict_types=1);
 
 namespace RAN\Booster\Bitbucket;
 
+use ArrayAccess;
+use DateTimeImmutable;
+use DateTimeZone;
 use SensitiveParameter;
 
+/**
+ * Bounded HTTP client for allow-listed Bitbucket Cloud repository endpoints.
+ */
 final readonly class BitbucketApiClient {
 
+	public const MAX_RETRY_AFTER              = 86400;
+	private const HTTP_DATE_FORMAT            = 'D, d M Y H:i:s \G\M\T';
 	private const API_ORIGIN                  = 'https://api.bitbucket.org';
 	private const API_PATH                    = '/2.0/repositories/';
 	private const CREDENTIAL_QUERY_PARAMETERS = array(
@@ -84,8 +92,57 @@ final readonly class BitbucketApiClient {
 
 		return new BitbucketApiResponse(
 			(int) wp_remote_retrieve_response_code( $response ),
-			wp_remote_retrieve_body( $response )
+			wp_remote_retrieve_body( $response ),
+			self::parse_retry_after( $response ),
+			self::parse_rate_limit_reset_at( $response )
 		);
+	}
+
+	/**
+	 * Parse Retry-After as whole seconds (1..86400), clamping oversized values and
+	 * converting RFC 9110 IMF-fixdate headers relative to $now.
+	 *
+	 * @param array<string, mixed> $response Raw WordPress HTTP response.
+	 */
+	public static function parse_retry_after( #[SensitiveParameter] array $response, ?int $now = null ): ?int {
+		$resolved = null;
+
+		foreach ( self::retry_after_values( $response ) as $value ) {
+			$seconds = self::parse_positive_integer( $value, self::MAX_RETRY_AFTER, true );
+			if ( null === $seconds ) {
+				$retry_at = self::parse_http_date( $value );
+				if ( null !== $retry_at ) {
+					$delta = $retry_at->getTimestamp() - ( $now ?? time() );
+					if ( $delta >= 1 ) {
+						$seconds = min( self::MAX_RETRY_AFTER, $delta );
+					}
+				}
+			}
+
+			if ( null !== $seconds && ( null === $resolved || $seconds > $resolved ) ) {
+				$resolved = $seconds;
+			}
+		}
+
+		return $resolved;
+	}
+
+	/**
+	 * Parse X-RateLimit-Reset (or RateLimit-Reset) as a positive Unix timestamp.
+	 *
+	 * @param array<string, mixed> $response Raw WordPress HTTP response.
+	 */
+	public static function parse_rate_limit_reset_at( #[SensitiveParameter] array $response ): ?int {
+		foreach ( array( 'x-ratelimit-reset', 'ratelimit-reset' ) as $header ) {
+			foreach ( self::split_comma_values( self::response_header_values( $response, $header ) ) as $value ) {
+				$reset = self::parse_positive_integer( $value, PHP_INT_MAX, false );
+				if ( null !== $reset ) {
+					return $reset;
+				}
+			}
+		}
+
+		return null;
 	}
 
 	private function assert_allowed_url( string $url ): void {
@@ -180,5 +237,169 @@ final readonly class BitbucketApiClient {
 		}
 
 		return array();
+	}
+
+	/**
+	 * Return all string values for a response header without storing raw headers on responses.
+	 *
+	 * @param array<string, mixed> $response Raw WordPress HTTP response.
+	 * @return list<string>
+	 */
+	private static function response_header_values( #[SensitiveParameter] array $response, string $header ): array {
+		$headers = $response['headers'] ?? null;
+
+		if ( is_object( $headers ) && is_callable( array( $headers, 'getValues' ) ) ) {
+			$values = $headers->getValues( $header );
+			if ( null === $values ) {
+				$values = $headers->getValues( strtolower( $header ) );
+			}
+
+			return self::header_value_list( $values );
+		}
+
+		if ( is_array( $headers ) ) {
+			if ( array_key_exists( $header, $headers ) ) {
+				return self::header_value_list( $headers[ $header ] );
+			}
+
+			$needle = strtolower( $header );
+			foreach ( $headers as $name => $value ) {
+				if ( is_string( $name ) && strtolower( $name ) === $needle ) {
+					return self::header_value_list( $value );
+				}
+			}
+
+			return array();
+		}
+
+		if ( $headers instanceof ArrayAccess ) {
+			$lower = strtolower( $header );
+			if ( $headers->offsetExists( $header ) ) {
+				return self::header_value_list( $headers->offsetGet( $header ) );
+			}
+
+			if ( $headers->offsetExists( $lower ) ) {
+				return self::header_value_list( $headers->offsetGet( $lower ) );
+			}
+		}
+
+		return array();
+	}
+
+	/**
+	 * Extract individual Retry-After values while preserving RFC 9110 IMF-fixdate commas.
+	 *
+	 * @param array<string, mixed> $response Raw WordPress HTTP response.
+	 * @return list<string>
+	 */
+	private static function retry_after_values( #[SensitiveParameter] array $response ): array {
+		$values = array();
+
+		foreach ( self::response_header_values( $response, 'retry-after' ) as $raw ) {
+			$trimmed = trim( $raw );
+			if ( '' === $trimmed ) {
+				continue;
+			}
+
+			if ( ! str_contains( $trimmed, ',' ) || null !== self::parse_http_date( $trimmed ) ) {
+				$values[] = $trimmed;
+				continue;
+			}
+
+			$parts = preg_split( '/,(?!\s*\d{2}\s+[A-Za-z]{3}\s+\d{4}\s+\d{2}:\d{2}:\d{2}\s+GMT)/', $trimmed );
+			if ( ! is_array( $parts ) ) {
+				$values[] = $trimmed;
+				continue;
+			}
+
+			foreach ( $parts as $part ) {
+				$candidate = trim( $part );
+				if ( '' !== $candidate ) {
+					$values[] = $candidate;
+				}
+			}
+		}
+
+		return $values;
+	}
+
+	/**
+	 * Split comma-joined numeric header lines into trimmed values.
+	 *
+	 * @param list<string> $raw_values Raw header lines.
+	 * @return list<string>
+	 */
+	private static function split_comma_values( array $raw_values ): array {
+		$values = array();
+
+		foreach ( $raw_values as $raw ) {
+			foreach ( explode( ',', $raw ) as $part ) {
+				$trimmed = trim( $part );
+				if ( '' !== $trimmed ) {
+					$values[] = $trimmed;
+				}
+			}
+		}
+
+		return $values;
+	}
+
+	private static function parse_http_date( string $value ): ?DateTimeImmutable {
+		$trimmed  = trim( $value );
+		$retry_at = DateTimeImmutable::createFromFormat(
+			'!' . self::HTTP_DATE_FORMAT,
+			$trimmed,
+			new DateTimeZone( 'GMT' )
+		);
+
+		return false !== $retry_at && $retry_at->format( self::HTTP_DATE_FORMAT ) === $trimmed ? $retry_at : null;
+	}
+
+	private static function parse_positive_integer( string $value, int $maximum, bool $clamp ): ?int {
+		$trimmed = trim( $value );
+		if ( 1 !== preg_match( '/\A[0-9]+\z/', $trimmed ) ) {
+			return null;
+		}
+
+		$normalized = ltrim( $trimmed, '0' );
+		if ( '' === $normalized ) {
+			return null;
+		}
+
+		$number = filter_var(
+			$normalized,
+			FILTER_VALIDATE_INT,
+			array(
+				'options' => array(
+					'min_range' => 1,
+					'max_range' => $maximum,
+				),
+			)
+		);
+		if ( false !== $number ) {
+			return $number;
+		}
+
+		return $clamp ? $maximum : null;
+	}
+
+	/** @return list<string> */
+	private static function header_value_list( mixed $value ): array {
+		if ( is_string( $value ) ) {
+			return array( $value );
+		}
+
+		if ( ! is_array( $value ) ) {
+			return array();
+		}
+
+		$list = array();
+		foreach ( $value as $item ) {
+			if ( is_string( $item ) ) {
+				$list[] = $item;
+			}
+		}
+
+		return $list;
 	}
 }

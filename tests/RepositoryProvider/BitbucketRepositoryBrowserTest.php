@@ -19,6 +19,8 @@ use RAN\Booster\Bitbucket\BitbucketCredentialValidator;
 use RAN\RepositoryProvider\AuthenticatedWebhookDeliveryEvidence;
 use RAN\RepositoryProvider\ProviderBoundWebhookDeliveryEvidenceReader;
 use RAN\RepositoryProvider\ProviderCode;
+use RAN\RepositoryProvider\ProviderFailure;
+use RAN\RepositoryProvider\ProviderRequestFailed;
 use RAN\RepositoryProvider\RepositoryBrowseRequest;
 use RAN\RepositoryProvider\RepositoryBrowseResult;
 use RAN\RepositoryProvider\RepositoryBrowser;
@@ -806,6 +808,55 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 		}
 	}
 
+	public function test_rate_limited_browse_and_lookup_carry_typed_provider_failure_headers(): void {
+		$this->queue(
+			array(
+				$this->response(
+					429,
+					'{"error":"' . self::RESPONSE_CANARY . '"}',
+					array(
+						'Retry-After'       => '240',
+						'X-RateLimit-Reset' => '1765855000',
+					)
+				),
+			)
+		);
+
+		try {
+			$this->public_repositories( $this->browser(), 'acme' );
+			self::fail( 'Expected rate-limited browse to throw ProviderRequestFailed.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 429, $exception->getCode() );
+			self::assertSame( 'rate_limited', $exception->failure->reason );
+			self::assertSame( 429, $exception->failure->http_status );
+			self::assertSame( 240, $exception->failure->retry_after );
+			self::assertSame( 1765855000, $exception->failure->reset_at );
+			$this->assert_safe_message( $exception->getMessage() );
+		}
+
+		$this->queue(
+			array(
+				$this->response(
+					429,
+					'{"error":"' . self::RESPONSE_CANARY . '"}',
+					array( 'Retry-After' => '999999' )
+				),
+			)
+		);
+
+		try {
+			$this->browser()->repository( 'acme/plugin' );
+			self::fail( 'Expected rate-limited lookup to throw ProviderRequestFailed.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			$carried = ProviderFailure::carried( $exception );
+			self::assertNotNull( $carried );
+			self::assertSame( 'rate_limited', $carried->reason );
+			self::assertSame( BitbucketApiClient::MAX_RETRY_AFTER, $carried->retry_after );
+			self::assertNull( $carried->reset_at );
+			$this->assert_safe_message( $exception->getMessage() );
+		}
+	}
+
 	private function browser( ?BitbucketRepositoryBrowserSecretsStub $secrets = null ): BitbucketRepositoryBrowser {
 		return new BitbucketRepositoryBrowser(
 			new BitbucketCredentialLoader( new BitbucketProviderCredentialStore( $secrets ?? $this->secrets() ) ),
@@ -856,11 +907,15 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 		);
 	}
 
-	/** @return array<string, mixed> */
-	private function response( int $status, string $body ): array {
+	/**
+	 * @param array<string, mixed> $headers Optional HTTP response headers.
+	 * @return array<string, mixed>
+	 */
+	private function response( int $status, string $body, array $headers = array() ): array {
 		return array(
 			'response' => array( 'code' => $status ),
 			'body'     => $body,
+			'headers'  => $headers,
 		);
 	}
 

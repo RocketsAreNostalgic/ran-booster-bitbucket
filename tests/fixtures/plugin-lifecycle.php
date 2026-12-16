@@ -5,7 +5,7 @@ declare(strict_types=1);
 
 $fixture_mode = $argv[1] ?? '';
 
-if ( ! in_array( $fixture_mode, array( 'provider-fifteen-addon-eighteen', 'provider-fifteen-addon-eighteen-addon-first', 'absent', 'absent-unprivileged', 'provider-thirteen-addon-eighteen', 'provider-thirteen-addon-eighteen-addon-first', 'provider-fourteen-addon-eighteen', 'provider-fourteen-addon-eighteen-addon-first', 'provider-sixteen-addon-seventeen', 'provider-sixteen-addon-seventeen-addon-first', 'provider-fifteen-addon-seventeen', 'provider-fifteen-addon-seventeen-addon-first', 'provider-seventeen-addon-eighteen', 'provider-seventeen-addon-eighteen-addon-first', 'provider-sixteen-addon-nineteen', 'provider-sixteen-addon-nineteen-addon-first', 'compatible', 'compatible-core-first', 'compatible-addon-first', 'unsupported-multisite', 'inactive' ), true ) ) {
+if ( ! in_array( $fixture_mode, array( 'provider-fifteen-addon-eighteen', 'provider-fifteen-addon-eighteen-addon-first', 'absent', 'absent-unprivileged', 'provider-seventeen-addon-eighteen-unprivileged', 'provider-seventeen-addon-seventeen', 'provider-thirteen-addon-eighteen', 'provider-thirteen-addon-eighteen-addon-first', 'provider-fourteen-addon-eighteen', 'provider-fourteen-addon-eighteen-addon-first', 'provider-sixteen-addon-seventeen', 'provider-sixteen-addon-seventeen-addon-first', 'provider-fifteen-addon-seventeen', 'provider-fifteen-addon-seventeen-addon-first', 'provider-seventeen-addon-eighteen', 'provider-seventeen-addon-eighteen-addon-first', 'provider-sixteen-addon-nineteen', 'provider-sixteen-addon-nineteen-addon-first', 'compatible', 'compatible-core-first', 'compatible-addon-first', 'unsupported-multisite', 'inactive' ), true ) ) {
 	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Standalone CLI reports diagnostics to its standard stream without WordPress.
 	fwrite( STDERR, "A valid lifecycle mode is required.\n" );
 	exit( 2 );
@@ -29,7 +29,7 @@ spl_autoload_register(
 $add_on_loaded                      = false;
 $markers_defined_when_add_on_loaded = null;
 $compatible_modes                   = array( 'compatible', 'compatible-core-first', 'compatible-addon-first', 'unsupported-multisite' );
-$incompatible_modes                 = array( 'provider-fifteen-addon-eighteen', 'provider-fifteen-addon-eighteen-addon-first', 'provider-seventeen-addon-eighteen', 'provider-seventeen-addon-eighteen-addon-first', 'provider-sixteen-addon-nineteen', 'provider-sixteen-addon-nineteen-addon-first', 'provider-thirteen-addon-eighteen', 'provider-thirteen-addon-eighteen-addon-first', 'provider-fourteen-addon-eighteen', 'provider-fourteen-addon-eighteen-addon-first', 'provider-sixteen-addon-seventeen', 'provider-sixteen-addon-seventeen-addon-first', 'provider-fifteen-addon-seventeen', 'provider-fifteen-addon-seventeen-addon-first' );
+$incompatible_modes                 = array( 'provider-fifteen-addon-eighteen', 'provider-fifteen-addon-eighteen-addon-first', 'provider-seventeen-addon-eighteen', 'provider-seventeen-addon-eighteen-addon-first', 'provider-seventeen-addon-eighteen-unprivileged', 'provider-seventeen-addon-seventeen', 'provider-sixteen-addon-nineteen', 'provider-sixteen-addon-nineteen-addon-first', 'provider-thirteen-addon-eighteen', 'provider-thirteen-addon-eighteen-addon-first', 'provider-fourteen-addon-eighteen', 'provider-fourteen-addon-eighteen-addon-first', 'provider-sixteen-addon-seventeen', 'provider-sixteen-addon-seventeen-addon-first', 'provider-fifteen-addon-seventeen', 'provider-fifteen-addon-seventeen-addon-first' );
 $add_on_first_modes                 = array( 'provider-fifteen-addon-eighteen-addon-first', 'provider-seventeen-addon-eighteen-addon-first', 'provider-sixteen-addon-nineteen-addon-first', 'compatible-addon-first', 'provider-thirteen-addon-eighteen-addon-first', 'provider-fourteen-addon-eighteen-addon-first', 'provider-sixteen-addon-seventeen-addon-first', 'provider-fifteen-addon-seventeen-addon-first' );
 $core_backed_modes                  = array_merge( $compatible_modes, $incompatible_modes );
 $load_add_on                        = static function () use ( &$add_on_loaded, &$markers_defined_when_add_on_loaded ): void {
@@ -71,8 +71,23 @@ function esc_html_e( string $text ): void {
 }
 
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound -- This fixture exercises the exact foreign WordPress/Core contract name.
+function esc_html( string $text ): string {
+	return htmlspecialchars( $text, ENT_QUOTES, 'UTF-8' );
+}
+
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound -- This fixture exercises the exact foreign WordPress/Core contract name.
 function esc_url( string $url ): string {
-	return $url;
+	return htmlspecialchars( $url, ENT_QUOTES, 'UTF-8' );
+}
+
+/**
+ * @param array<string, array<string, mixed>> $allowed_html Allowed HTML tags.
+ */
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound -- This fixture exercises the exact foreign WordPress/Core contract name.
+function wp_kses( string $content, array $allowed_html ): string {
+	$tags = implode( '', array_map( static fn ( string $tag ): string => '<' . $tag . '>', array_keys( $allowed_html ) ) );
+
+	return strip_tags( $content, $tags );
 }
 
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound -- This fixture exercises the exact foreign WordPress/Core contract name.
@@ -82,7 +97,8 @@ function admin_url( string $path ): string {
 
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound -- This fixture exercises the exact foreign WordPress/Core contract name.
 function current_user_can( string $capability ): bool {
-	return 'activate_plugins' === $capability && 'absent-unprivileged' !== ( $GLOBALS['ran_booster_bitbucket_fixture_mode'] ?? '' );
+	return 'activate_plugins' === $capability
+		&& ! in_array( $GLOBALS['ran_booster_bitbucket_fixture_mode'] ?? '', array( 'absent-unprivileged', 'provider-seventeen-addon-eighteen-unprivileged' ), true );
 }
 
 /** @return array{scheme?: string, host?: string, port?: int, user?: string, pass?: string, path?: string, query?: string, fragment?: string}|false */
@@ -160,7 +176,8 @@ if ( in_array( $fixture_mode, $core_backed_modes, true ) ) {
 	}
 	require $core_autoload;
 	$api_versions = match ( $fixture_mode ) {
-		'provider-seventeen-addon-eighteen', 'provider-seventeen-addon-eighteen-addon-first' => array( 17, 18 ),
+		'provider-seventeen-addon-eighteen', 'provider-seventeen-addon-eighteen-addon-first', 'provider-seventeen-addon-eighteen-unprivileged' => array( 17, 18 ),
+		'provider-seventeen-addon-seventeen' => array( 17, 17 ),
 		'provider-fifteen-addon-eighteen', 'provider-fifteen-addon-eighteen-addon-first' => array( 15, 18 ),
 		'provider-sixteen-addon-nineteen', 'provider-sixteen-addon-nineteen-addon-first' => array( 16, 19 ),
 		'provider-fourteen-addon-eighteen', 'provider-fourteen-addon-eighteen-addon-first' => array( 14, 18 ),

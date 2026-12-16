@@ -222,44 +222,68 @@ final class BitbucketCredentialValidatorTest extends TestCase {
 	public function test_transport_and_status_failures_use_only_fixed_safe_messages(): void {
 		$fixtures = array(
 			'transport'       => array(
-				'response' => new BitbucketCredentialValidationTransportError(),
-				'reason'   => CredentialValidationResult::UNAVAILABLE,
-				'message'  => 'The repository provider could not validate this credential. Try again later.',
+				'response'       => new BitbucketCredentialValidationTransportError(),
+				'reason'         => CredentialValidationResult::UNAVAILABLE,
+				'failure_reason' => 'transport_other',
+				'http_status'    => null,
+				'source_code'    => null,
+				'message'        => 'The Git provider could not be reached.',
 			),
 			'blocked by site' => array(
-				'response' => new BitbucketCredentialValidationTransportError( 'http_request_not_executed' ),
-				'reason'   => CredentialValidationResult::UNAVAILABLE,
-				'message'  => 'The repository provider could not validate this credential. Try again later.',
+				'response'       => new BitbucketCredentialValidationTransportError( 'http_request_not_executed' ),
+				'reason'         => CredentialValidationResult::UNAVAILABLE,
+				'failure_reason' => 'blocked_by_site',
+				'http_status'    => null,
+				'source_code'    => null,
+				'message'        => 'This site blocks outbound requests to the Git provider.',
 			),
 			'other wp_error'  => array(
-				'response' => new BitbucketCredentialValidationTransportError( 'http_failure' ),
-				'reason'   => CredentialValidationResult::UNAVAILABLE,
-				'message'  => 'The repository provider could not validate this credential. Try again later.',
+				'response'       => new BitbucketCredentialValidationTransportError( 'http_failure' ),
+				'reason'         => CredentialValidationResult::UNAVAILABLE,
+				'failure_reason' => 'transport_other',
+				'http_status'    => null,
+				'source_code'    => null,
+				'message'        => 'The Git provider could not be reached.',
 			),
 			'401'             => array(
-				'response' => $this->response( 401, '{"error":"' . self::TOKEN . '"}' ),
-				'reason'   => CredentialValidationResult::INVALID,
-				'message'  => 'The repository provider rejected this credential.',
+				'response'       => $this->response( 401, '{"error":"' . self::TOKEN . '"}' ),
+				'reason'         => CredentialValidationResult::INVALID,
+				'failure_reason' => 'credential_rejected',
+				'http_status'    => 401,
+				'source_code'    => null,
+				'message'        => 'The Git provider rejected the credential.',
 			),
 			'403'             => array(
-				'response' => $this->response( 403, '{"error":"' . self::TOKEN . '"}' ),
-				'reason'   => CredentialValidationResult::INVALID,
-				'message'  => 'The repository provider rejected this credential.',
+				'response'       => $this->response( 403, '{"error":"' . self::TOKEN . '"}' ),
+				'reason'         => CredentialValidationResult::INVALID,
+				'failure_reason' => 'permission_denied',
+				'http_status'    => 403,
+				'source_code'    => null,
+				'message'        => 'The credential lacks permission for this request.',
 			),
 			'404'             => array(
-				'response' => $this->response( 404, '{"error":"' . self::TOKEN . '"}' ),
-				'reason'   => CredentialValidationResult::INVALID,
-				'message'  => 'The repository provider rejected this credential.',
+				'response'       => $this->response( 404, '{"error":"' . self::TOKEN . '"}' ),
+				'reason'         => CredentialValidationResult::INVALID,
+				'failure_reason' => 'http_4xx_other',
+				'http_status'    => 404,
+				'source_code'    => 'bitbucket.workspace_not_found',
+				'message'        => 'The Git provider refused the request.',
 			),
 			'429'             => array(
-				'response' => $this->response( 429, '{"error":"' . self::TOKEN . '"}' ),
-				'reason'   => CredentialValidationResult::RATE_LIMITED,
-				'message'  => 'The repository provider rate-limited credential validation. Try again later.',
+				'response'       => $this->response( 429, '{"error":"' . self::TOKEN . '"}' ),
+				'reason'         => CredentialValidationResult::RATE_LIMITED,
+				'failure_reason' => 'rate_limited',
+				'http_status'    => 429,
+				'source_code'    => null,
+				'message'        => 'The Git provider rate limit has been reached.',
 			),
 			'500'             => array(
-				'response' => $this->response( 500, '{"error":"' . self::TOKEN . '"}' ),
-				'reason'   => CredentialValidationResult::UNAVAILABLE,
-				'message'  => 'The repository provider could not validate this credential. Try again later.',
+				'response'       => $this->response( 500, '{"error":"' . self::TOKEN . '"}' ),
+				'reason'         => CredentialValidationResult::UNAVAILABLE,
+				'failure_reason' => 'http_5xx',
+				'http_status'    => 500,
+				'source_code'    => null,
+				'message'        => 'The Git provider reported an error.',
 			),
 		);
 
@@ -269,9 +293,59 @@ final class BitbucketCredentialValidatorTest extends TestCase {
 
 			self::assertFalse( $result->is_valid(), (string) $name );
 			self::assertSame( $fixture['reason'], $result->reason, (string) $name );
+			self::assertNotNull( $result->failure, (string) $name );
+			self::assertSame( $fixture['failure_reason'], $result->failure->reason, (string) $name );
+			self::assertSame( $fixture['http_status'], $result->failure->http_status, (string) $name );
+			self::assertSame( $fixture['source_code'], $result->failure->source_code, (string) $name );
 			self::assertSame( $fixture['message'], $result->get_display_message(), (string) $name );
 			$this->assert_message_does_not_contain_credential_or_response_material( $result->get_display_message(), (string) $name );
 		}
+	}
+
+	public function test_rate_limited_validation_carries_clamped_retry_headers_without_leaking_secrets(): void {
+		$reset_at = time() + 180;
+		\RAN\Booster\Bitbucket\bitbucket_credential_validation_http_reset(
+			$this->response(
+				429,
+				'{"error":"' . self::RESPONSE_CANARY . '"}',
+				array(
+					'Retry-After'       => '999999',
+					'X-RateLimit-Reset' => (string) $reset_at,
+				)
+			)
+		);
+
+		$result = $this->validator( $this->secrets() )->validate_credential( 'profile' );
+
+		self::assertSame( CredentialValidationResult::RATE_LIMITED, $result->reason );
+		self::assertNotNull( $result->failure );
+		self::assertSame( 'rate_limited', $result->failure->reason );
+		self::assertSame( 429, $result->failure->http_status );
+		self::assertSame( BitbucketApiClient::MAX_RETRY_AFTER, $result->failure->retry_after );
+		self::assertSame( $reset_at, $result->failure->reset_at );
+		self::assertStringContainsString( 'Try again in about', (string) $result->get_display_message() );
+		$this->assert_message_does_not_contain_credential_or_response_material( $result->get_display_message() );
+
+		// Hostile non-numeric header values are dropped instead of leaking into the failure.
+		\RAN\Booster\Bitbucket\bitbucket_credential_validation_http_reset(
+			$this->response(
+				429,
+				'{"error":"' . self::RESPONSE_CANARY . '"}',
+				array(
+					'Retry-After'       => 'secret-' . self::TOKEN,
+					'X-RateLimit-Reset' => 'invalid-' . self::RESPONSE_CANARY,
+				)
+			)
+		);
+
+		$hostile = $this->validator( $this->secrets() )->validate_credential( 'profile' );
+
+		self::assertSame( CredentialValidationResult::RATE_LIMITED, $hostile->reason );
+		self::assertNotNull( $hostile->failure );
+		self::assertNull( $hostile->failure->retry_after );
+		self::assertNull( $hostile->failure->reset_at );
+		self::assertSame( 'The Git provider rate limit has been reached.', $hostile->get_display_message() );
+		$this->assert_message_does_not_contain_credential_or_response_material( $hostile->get_display_message() );
 	}
 
 	public function test_malformed_http_responses_fail_safely(): void {
@@ -360,11 +434,15 @@ final class BitbucketCredentialValidatorTest extends TestCase {
 		);
 	}
 
-	/** @return array<string, mixed> */
-	private function response( int $status, string $body ): array {
+	/**
+	 * @param array<string, mixed> $headers Optional HTTP response headers.
+	 * @return array<string, mixed>
+	 */
+	private function response( int $status, string $body, array $headers = array() ): array {
 		return array(
 			'response' => array( 'code' => $status ),
 			'body'     => $body,
+			'headers'  => $headers,
 		);
 	}
 

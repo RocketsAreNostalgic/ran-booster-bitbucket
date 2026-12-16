@@ -297,6 +297,118 @@ final class BitbucketApiClientTest extends TestCase {
 		}
 	}
 
+	public function test_rate_limit_headers_are_parsed_clamped_and_screened_as_typed_ints_only(): void {
+		$now = 1765850000;
+
+		\RAN\Booster\Bitbucket\bitbucket_credential_validation_http_reset(
+			array(
+				'response' => array( 'code' => 429 ),
+				'body'     => '{"error":"rate limited"}',
+				'headers'  => array(
+					'Retry-After'       => '120',
+					'X-RateLimit-Reset' => '1765850600',
+					'Authorization'     => 'Basic ' . self::TOKEN,
+				),
+			)
+		);
+
+		$response = ( new BitbucketApiClient() )->get(
+			'https://api.bitbucket.org/2.0/repositories/rockets-are-nostalgic?pagelen=1'
+		);
+
+		self::assertSame( 429, $response->get_status() );
+		self::assertSame( 120, $response->get_retry_after() );
+		self::assertSame( 1765850600, $response->get_rate_limit_reset_at() );
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- Verify raw response headers and secrets are never retained on BitbucketApiResponse.
+		self::assertStringNotContainsString( self::TOKEN, serialize( $response ) );
+
+		// Clamping, leading zeros, multiple comma-joined values, and IMF-fixdate relative to $now.
+		self::assertSame(
+			BitbucketApiClient::MAX_RETRY_AFTER,
+			BitbucketApiClient::parse_retry_after( array( 'headers' => array( 'retry-after' => '999999' ) ), $now )
+		);
+		self::assertSame(
+			BitbucketApiClient::MAX_RETRY_AFTER,
+			BitbucketApiClient::parse_retry_after( array( 'headers' => array( 'retry-after' => '99999999999999999999999999999' ) ), $now )
+		);
+		self::assertSame(
+			45,
+			BitbucketApiClient::parse_retry_after( array( 'headers' => array( 'Retry-After' => '00045' ) ), $now )
+		);
+		self::assertSame(
+			300,
+			BitbucketApiClient::parse_retry_after( array( 'headers' => array( 'Retry-After' => '60, 300, invalid' ) ), $now )
+		);
+		self::assertSame(
+			180,
+			BitbucketApiClient::parse_retry_after(
+				array( 'headers' => array( 'Retry-After' => gmdate( 'D, d M Y H:i:s \G\M\T', $now + 180 ) ) ),
+				$now
+			)
+		);
+		self::assertSame(
+			BitbucketApiClient::MAX_RETRY_AFTER,
+			BitbucketApiClient::parse_retry_after(
+				array( 'headers' => array( 'Retry-After' => gmdate( 'D, d M Y H:i:s \G\M\T', $now + 200000 ) ) ),
+				$now
+			)
+		);
+		self::assertNull(
+			BitbucketApiClient::parse_retry_after(
+				array( 'headers' => array( 'Retry-After' => gmdate( 'D, d M Y H:i:s \G\M\T', $now - 10 ) ) ),
+				$now
+			)
+		);
+
+		// Non-numeric, zero, negative, float, and secret-carrying values are rejected cleanly.
+		foreach ( array( '', '0', '000', '-10', '12.5', '60s', 'soon', '60; token=' . self::TOKEN, self::TOKEN ) as $invalid ) {
+			self::assertNull(
+				BitbucketApiClient::parse_retry_after( array( 'headers' => array( 'Retry-After' => $invalid ) ), $now ),
+				$invalid
+			);
+			self::assertNull(
+				BitbucketApiClient::parse_rate_limit_reset_at( array( 'headers' => array( 'X-RateLimit-Reset' => $invalid ) ) ),
+				$invalid
+			);
+		}
+
+		// Overflowing Unix timestamps are rejected rather than clamped to a bogus time.
+		self::assertNull(
+			BitbucketApiClient::parse_rate_limit_reset_at(
+				array( 'headers' => array( 'X-RateLimit-Reset' => '99999999999999999999999999999' ) )
+			)
+		);
+
+		// Fallback RateLimit-Reset header and object-backed header containers.
+		self::assertSame(
+			1765850900,
+			BitbucketApiClient::parse_rate_limit_reset_at( array( 'headers' => array( 'RateLimit-Reset' => '1765850900' ) ) )
+		);
+
+		$requests_headers = new class() {
+			/** @return list<string>|null */
+			// phpcs:ignore RANOwnedMethods.NamingConventions.ValidMethodName.NotSnakeCase, WordPress.NamingConventions.ValidFunctionName.MethodNameInvalid -- Emulate WpOrg\Requests\Response\Headers::getValues().
+			public function getValues( string $key ): ?array {
+				return match ( strtolower( $key ) ) {
+					'retry-after' => array( '30', '90' ),
+					'x-ratelimit-reset' => array( '1765851200' ),
+					default => null,
+				};
+			}
+		};
+		self::assertSame( 90, BitbucketApiClient::parse_retry_after( array( 'headers' => $requests_headers ), $now ) );
+		self::assertSame( 1765851200, BitbucketApiClient::parse_rate_limit_reset_at( array( 'headers' => $requests_headers ) ) );
+
+		$array_access_headers = new \ArrayObject(
+			array(
+				'retry-after'       => '75',
+				'x-ratelimit-reset' => '1765851500',
+			)
+		);
+		self::assertSame( 75, BitbucketApiClient::parse_retry_after( array( 'headers' => $array_access_headers ), $now ) );
+		self::assertSame( 1765851500, BitbucketApiClient::parse_rate_limit_reset_at( array( 'headers' => $array_access_headers ) ) );
+	}
+
 	private function credential(): BitbucketCredential {
 		$secrets = new BitbucketCredentialValidationSecretsStub(
 			array(

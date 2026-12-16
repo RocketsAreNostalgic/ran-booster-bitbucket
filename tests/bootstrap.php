@@ -34,6 +34,20 @@ if ( ! function_exists( 'esc_html__' ) ) {
 		return $text;
 	}
 }
+
+if ( ! function_exists( '__' ) ) {
+	// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound -- This fixture exercises the exact foreign WordPress/Core contract name.
+	function __( string $text ): string {
+		return $text;
+	}
+}
+
+if ( ! function_exists( '_n' ) ) {
+	// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound -- This fixture exercises the exact foreign WordPress/Core contract name.
+	function _n( string $single, string $plural, int $number ): string {
+		return 1 === $number ? $single : $plural;
+	}
+}
 require __DIR__ . '/RepositoryProvider/BitbucketCredentialValidationSecretsStub.php';
 require __DIR__ . '/RepositoryProvider/BitbucketCredentialValidationTransportError.php';
 require __DIR__ . '/RepositoryProvider/BitbucketProviderCredentialStore.php';

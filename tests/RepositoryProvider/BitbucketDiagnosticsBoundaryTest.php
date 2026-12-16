@@ -22,6 +22,8 @@ use RAN\RepositoryProvider\ProviderBoundWebhookDeliveryEvidenceReader;
 use RAN\RepositoryProvider\ProviderCode;
 use RAN\RepositoryProvider\ProviderDiagnosticRequest;
 use RAN\RepositoryProvider\ProviderDiagnosticResult;
+use RAN\RepositoryProvider\ProviderFailure;
+use RAN\RepositoryProvider\ProviderRequestFailed;
 use RAN\RepositoryProvider\ProviderCredentialStore;
 use RAN\Secrets\SecretsFile;
 use RuntimeException;
@@ -121,6 +123,69 @@ final class BitbucketDiagnosticsBoundaryTest extends TestCase {
 		self::assertStringNotContainsString( 'repository-secret-canary', implode( ' ', $results[1]->to_array() ) );
 	}
 
+	public function test_credential_diagnostic_distinguishes_401_403_404_and_carries_rate_limit_failure(): void {
+		$secrets = new BitbucketCredentialValidationSecretsStub(
+			array(
+				'profile' => array(
+					'provider'      => 'bb',
+					'kind'          => 'api-token',
+					'configuration' => array(
+						'workspace' => 'acme',
+						'email'     => 'deploy@example.test',
+					),
+					'secret'        => 'bitbucket-diagnostic-token-canary',
+				),
+			)
+		);
+
+		$fixtures = array(
+			'401' => array(
+				'response'       => $this->http_response( 401, '{"error":"secret-401-canary"}' ),
+				'status'         => ProviderDiagnosticResult::FAILED,
+				'code'           => 'bb.credential.invalid',
+				'failure_reason' => 'credential_rejected',
+				'retry_after'    => null,
+			),
+			'403' => array(
+				'response'       => $this->http_response( 403, '{"error":"secret-403-canary"}' ),
+				'status'         => ProviderDiagnosticResult::FAILED,
+				'code'           => 'bb.credential.denied',
+				'failure_reason' => 'permission_denied',
+				'retry_after'    => null,
+			),
+			'404' => array(
+				'response'       => $this->http_response( 404, '{"error":"secret-404-canary"}' ),
+				'status'         => ProviderDiagnosticResult::FAILED,
+				'code'           => 'bb.credential.workspace_not_found',
+				'failure_reason' => 'http_4xx_other',
+				'retry_after'    => null,
+			),
+			'429' => array(
+				'response'       => $this->http_response( 429, '{"error":"secret-429-canary"}', array( 'Retry-After' => '180' ) ),
+				'status'         => ProviderDiagnosticResult::WARNING,
+				'code'           => 'bb.credential.rate_limited',
+				'failure_reason' => 'rate_limited',
+				'retry_after'    => 180,
+			),
+		);
+
+		foreach ( $fixtures as $name => $fixture ) {
+			$context = (string) $name;
+			\RAN\Booster\Bitbucket\bitbucket_repository_http_queue( array( $fixture['response'] ) );
+			$results    = $this->diagnostics( $secrets )->diagnose( new ProviderDiagnosticRequest( 'profile', null ) );
+			$credential = $results[0];
+
+			self::assertSame( $fixture['status'], $credential->status, $context );
+			self::assertSame( $fixture['code'], $credential->code, $context );
+			self::assertInstanceOf( ProviderRequestFailed::class, $credential->failure, $context );
+			$carried = ProviderFailure::carried( $credential->failure );
+			self::assertNotNull( $carried, $context );
+			self::assertSame( $fixture['failure_reason'], $carried->reason, $context );
+			self::assertSame( $fixture['retry_after'], $carried->retry_after, $context );
+			self::assertStringNotContainsString( 'canary', implode( ' ', $credential->to_array() ), $context );
+		}
+	}
+
 	public function test_repository_diagnostic_distinguishes_401_403_4xx_and_5xx_and_carries_unexpected_throwables(): void {
 		$fixtures = array(
 			'401'             => array(
@@ -212,11 +277,15 @@ final class BitbucketDiagnosticsBoundaryTest extends TestCase {
 		);
 	}
 
-	/** @return array<string, mixed> */
-	private function http_response( int $status, string $body ): array {
+	/**
+	 * @param array<string, mixed> $headers Optional HTTP response headers.
+	 * @return array<string, mixed>
+	 */
+	private function http_response( int $status, string $body, array $headers = array() ): array {
 		return array(
 			'response' => array( 'code' => $status ),
 			'body'     => $body,
+			'headers'  => $headers,
 		);
 	}
 }

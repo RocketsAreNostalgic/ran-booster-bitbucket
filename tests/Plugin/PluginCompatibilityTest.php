@@ -131,44 +131,99 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertFalse( $result['provider_loaded'] );
 		self::assertFalse( $result['registered'] );
 		self::assertIsString( $result['compatibility_notice'] );
-		self::assertStringContainsString( 'requires a compatible RAN Booster installation', $result['compatibility_notice'] );
+		self::assertStringContainsString( "RAN Booster isn't running.", $result['compatibility_notice'] );
+		self::assertStringContainsString(
+			'<a href="https://example.test/wp-admin/plugins.php?s=RAN%20Booster">Open Plugins</a>',
+			$result['compatibility_notice']
+		);
+		self::assertStringNotContainsString( 'ran-booster-extensions', $result['compatibility_notice'] );
 		self::assertSame( 0, $result['remote_calls'] );
 	}
 
 	public function test_compatibility_notice_requires_plugin_activation_capability(): void {
-		$result = $this->run_fixture( 'absent-unprivileged' );
+		foreach ( array( 'absent-unprivileged', 'provider-seventeen-addon-eighteen-unprivileged' ) as $mode ) {
+			$result = $this->run_fixture( $mode );
 
-		self::assertSame( '', $result['compatibility_notice'] );
-		self::assertFalse( $result['registered'] );
-		self::assertSame( 0, $result['remote_calls'] );
+			self::assertSame( '', $result['compatibility_notice'], $mode );
+			self::assertFalse( $result['registered'], $mode );
+			self::assertSame( 0, $result['remote_calls'], $mode );
+		}
 	}
 
 	public function test_it_fails_closed_with_provider_api_fifteen_and_current_add_on_api(): void {
-		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-fifteen-addon-eighteen' );
+		$this->assert_tuple_fails_closed_in_both_load_orders(
+			'provider-fifteen-addon-eighteen',
+			'RAN Booster needs an update for RAN Booster Bitbucket Cloud (requires Provider API 16, RAN Booster provides 15).',
+			'plugins.php?s=RAN%20Booster'
+		);
 	}
 
 	public function test_it_fails_closed_with_provider_api_fourteen_and_current_add_on_api(): void {
-		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-fourteen-addon-eighteen' );
+		$this->assert_tuple_fails_closed_in_both_load_orders(
+			'provider-fourteen-addon-eighteen',
+			'RAN Booster needs an update for RAN Booster Bitbucket Cloud (requires Provider API 16, RAN Booster provides 14).',
+			'plugins.php?s=RAN%20Booster'
+		);
 	}
 
 	public function test_it_fails_closed_with_provider_api_thirteen_and_current_add_on_api(): void {
-		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-thirteen-addon-eighteen' );
+		$this->assert_tuple_fails_closed_in_both_load_orders(
+			'provider-thirteen-addon-eighteen',
+			'RAN Booster needs an update for RAN Booster Bitbucket Cloud (requires Provider API 16, RAN Booster provides 13).',
+			'plugins.php?s=RAN%20Booster'
+		);
 	}
 
 	public function test_it_fails_closed_with_current_provider_and_immediate_old_add_on_api(): void {
-		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-sixteen-addon-seventeen' );
+		$this->assert_tuple_fails_closed_in_both_load_orders(
+			'provider-sixteen-addon-seventeen',
+			'RAN Booster needs an update for RAN Booster Bitbucket Cloud (requires Add-on API 18, RAN Booster provides 17).',
+			'plugins.php?s=RAN%20Booster'
+		);
 	}
 
 	public function test_it_fails_closed_with_the_immediate_old_provider_and_add_on_tuple(): void {
-		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-fifteen-addon-seventeen' );
+		$this->assert_tuple_fails_closed_in_both_load_orders(
+			'provider-fifteen-addon-seventeen',
+			'RAN Booster needs an update for RAN Booster Bitbucket Cloud (requires Provider API 16, RAN Booster provides 15; requires Add-on API 18, RAN Booster provides 17).',
+			'plugins.php?s=RAN%20Booster'
+		);
 	}
 
 	public function test_it_fails_closed_with_newer_provider_api(): void {
-		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-seventeen-addon-eighteen' );
+		$this->assert_tuple_fails_closed_in_both_load_orders(
+			'provider-seventeen-addon-eighteen',
+			'RAN Booster Bitbucket Cloud needs an update to match this version of RAN Booster (requires Provider API 16, RAN Booster provides 17).',
+			'plugins.php?s=RAN%20Booster%20Bitbucket%20Cloud'
+		);
 	}
 
 	public function test_it_fails_closed_with_newer_add_on_api(): void {
-		$this->assert_tuple_fails_closed_in_both_load_orders( 'provider-sixteen-addon-nineteen' );
+		$this->assert_tuple_fails_closed_in_both_load_orders(
+			'provider-sixteen-addon-nineteen',
+			'RAN Booster Bitbucket Cloud needs an update to match this version of RAN Booster (requires Add-on API 18, RAN Booster provides 19).',
+			'plugins.php?s=RAN%20Booster%20Bitbucket%20Cloud'
+		);
+	}
+
+	public function test_mixed_api_mismatch_names_both_failed_gates_with_actionable_links(): void {
+		$result = $this->run_fixture( 'provider-seventeen-addon-seventeen' );
+
+		self::assertFalse( $result['registered'] );
+		self::assertSame( 0, $result['implementation_load_attempts'] );
+		self::assertIsString( $result['compatibility_notice'] );
+		self::assertStringContainsString(
+			'RAN Booster Bitbucket Cloud is not compatible with this version of RAN Booster (requires Provider API 16, RAN Booster provides 17; requires Add-on API 18, RAN Booster provides 17).',
+			$result['compatibility_notice']
+		);
+		self::assertStringContainsString(
+			'<a href="https://example.test/wp-admin/admin.php?page=ran-booster-extensions">Open Extensions</a>',
+			$result['compatibility_notice']
+		);
+		self::assertStringContainsString(
+			'<a href="https://example.test/wp-admin/plugins.php?s=RAN%20Booster">Open Plugins</a>',
+			$result['compatibility_notice']
+		);
 	}
 
 	public function test_it_registers_only_against_provider_api_sixteen_without_claiming_optional_capabilities(): void {
@@ -262,7 +317,15 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertFalse( $result['credential_store_was_scoped'] );
 		self::assertSame( 0, $result['remote_calls'] );
 		self::assertIsString( $result['compatibility_notice'] );
-		self::assertStringContainsString( 'requires a compatible RAN Booster installation', $result['compatibility_notice'] );
+		self::assertStringContainsString(
+			"RAN Booster isn't running in a supported runtime mode (single-site WordPress required).",
+			$result['compatibility_notice']
+		);
+		self::assertStringContainsString(
+			'<a href="https://example.test/wp-admin/plugins.php?s=RAN%20Booster">Open Plugins</a>',
+			$result['compatibility_notice']
+		);
+		self::assertStringNotContainsString( 'ran-booster-extensions', $result['compatibility_notice'] );
 	}
 
 	public function test_compatible_generation_renders_one_complete_non_interactive_guide(): void {
@@ -301,7 +364,11 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertFalse( $result['registered'] );
 	}
 
-	private function assert_tuple_fails_closed_in_both_load_orders( string $mode ): void {
+	private function assert_tuple_fails_closed_in_both_load_orders(
+		string $mode,
+		string $expected_notice_text,
+		string $expected_plugins_path
+	): void {
 		foreach (
 			array(
 				$mode                  => true,
@@ -320,7 +387,17 @@ final class PluginCompatibilityTest extends TestCase {
 			self::assertFalse( $result['delivery_evidence_was_scoped'], $fixture_mode );
 			self::assertFalse( $result['registered'], $fixture_mode );
 			self::assertIsString( $result['compatibility_notice'] );
-			self::assertStringContainsString( 'requires a compatible RAN Booster installation', $result['compatibility_notice'], $fixture_mode );
+			self::assertStringContainsString( $expected_notice_text, $result['compatibility_notice'], $fixture_mode );
+			self::assertStringContainsString(
+				'<a href="https://example.test/wp-admin/admin.php?page=ran-booster-extensions">Open Extensions</a>',
+				$result['compatibility_notice'],
+				$fixture_mode
+			);
+			self::assertStringContainsString(
+				'<a href="https://example.test/wp-admin/' . $expected_plugins_path . '">Open Plugins</a>',
+				$result['compatibility_notice'],
+				$fixture_mode
+			);
 			self::assertSame( 0, $result['credential_store_reads'], $fixture_mode );
 			self::assertSame( 0, $result['remote_calls'], $fixture_mode );
 		}

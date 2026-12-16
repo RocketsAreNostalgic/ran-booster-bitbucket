@@ -17,6 +17,8 @@ use RAN\Booster\Bitbucket\BitbucketArchivePreparer;
 use RAN\Booster\Bitbucket\BitbucketCredentialLoader;
 use RAN\Booster\Bitbucket\BitbucketCredentialValidationTransportError;
 use RAN\RepositoryProvider\ProviderCode;
+use RAN\RepositoryProvider\ProviderFailure;
+use RAN\RepositoryProvider\ProviderRequestFailed;
 use RAN\RepositoryProvider\RepositoryReference;
 use RuntimeException;
 
@@ -626,7 +628,7 @@ final class BitbucketArchivePreparerTest extends TestCase {
 		foreach ( $fixtures as $name => [$response, $code, $expected_message] ) {
 			$context = (string) $name;
 			$this->reset_harness();
-			$this->queue( '404' === $context ? array( $response, $response ) : array( $response ) );
+			$this->queue( '404' === $context ? array( $response, $response, $response ) : array( $response ) );
 
 			try {
 				$this->preparer( $this->secrets( array( 'profile' => $this->credential() ) ) )
@@ -640,7 +642,7 @@ final class BitbucketArchivePreparerTest extends TestCase {
 				$this->assert_safe_failure( $exception, $context );
 			}
 
-			self::assertCount( '404' === $context ? 2 : 1, $this->requests(), $context );
+			self::assertCount( '404' === $context ? 3 : 1, $this->requests(), $context );
 			self::assertStringNotContainsString( self::TOKEN, $this->requests()[0]['url'], $context );
 			self::assertStringNotContainsString( self::EMAIL, $this->requests()[0]['url'], $context );
 			$this->assert_no_archive_hooks( $context );
@@ -1023,6 +1025,183 @@ final class BitbucketArchivePreparerTest extends TestCase {
 		}
 	}
 
+	public function test_missing_branch_after_tag_fallback_distinguishes_ref_not_found_from_no_access(): void {
+		// Readable repository: branch 404 + tag 404 + matching repository probe 200 -> ref_not_found.
+		$this->queue(
+			array(
+				$this->response( 404, $this->error_body() ),
+				$this->response( 404, $this->error_body() ),
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'uuid'      => self::REPOSITORY_UUID,
+							'full_name' => 'acme/example',
+						)
+					)
+				),
+			)
+		);
+
+		try {
+			$this->preparer()->prepare_archive( $this->request( 'missing-branch', false ) );
+			self::fail( 'Expected missing branch on readable repository to throw ProviderRequestFailed.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 404, $exception->getCode() );
+			self::assertSame( 'ref_not_found', $exception->failure->reason );
+			self::assertSame( 404, $exception->failure->http_status );
+			self::assertStringNotContainsString( 'tag', strtolower( $exception->getMessage() ) );
+			$this->assert_safe_failure( $exception );
+		}
+
+		$requests = $this->requests();
+		self::assertCount( 3, $requests );
+		self::assertStringContainsString( '/refs/branches/missing-branch?', $requests[0]['url'] );
+		self::assertStringContainsString( '/refs/tags/missing-branch?', $requests[1]['url'] );
+		self::assertSame(
+			'https://api.bitbucket.org/2.0/repositories/acme/example?fields=uuid%2Cfull_name',
+			$requests[2]['url']
+		);
+		$this->assert_no_archive_hooks();
+
+		// Unreadable or missing repository: branch 404 + tag 404 + repository probe 404 -> repository_not_found_or_no_access.
+		$this->reset_harness();
+		$this->queue(
+			array(
+				$this->response( 404, $this->error_body() ),
+				$this->response( 404, $this->error_body() ),
+				$this->response( 404, $this->error_body() ),
+			)
+		);
+
+		try {
+			$this->preparer()->prepare_archive( $this->request( 'missing-branch', false ) );
+			self::fail( 'Expected missing branch on unreadable repository to throw ProviderRequestFailed.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 404, $exception->getCode() );
+			self::assertSame( 'repository_not_found_or_no_access', $exception->failure->reason );
+			self::assertSame( 404, $exception->failure->http_status );
+			self::assertStringNotContainsString( 'tag', strtolower( $exception->getMessage() ) );
+			$this->assert_safe_failure( $exception );
+		}
+
+		// Mismatched repository identity on probe never claims ref_not_found.
+		$this->reset_harness();
+		$this->queue(
+			array(
+				$this->response( 404, $this->error_body() ),
+				$this->response( 404, $this->error_body() ),
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'uuid'      => '{other-uuid}',
+							'full_name' => 'acme/example',
+						)
+					)
+				),
+			)
+		);
+
+		try {
+			$this->preparer()->prepare_archive( $this->request( 'missing-branch', false ) );
+			self::fail( 'Expected mismatched probe identity to fail as repository_not_found_or_no_access.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 404, $exception->getCode() );
+			self::assertSame( 'repository_not_found_or_no_access', $exception->failure->reason );
+		}
+
+		// Webhook expected_branch 404 probes directly without tag fallback.
+		$this->reset_harness();
+		$this->queue(
+			array(
+				$this->response( 404, $this->error_body() ),
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'uuid'      => self::REPOSITORY_UUID,
+							'full_name' => 'acme/example',
+						)
+					)
+				),
+			)
+		);
+
+		try {
+			$this->preparer()->prepare_archive( $this->request( self::COMMIT, false, null, 'acme/example', 'deleted-branch' ) );
+			self::fail( 'Expected missing webhook branch on readable repository to throw ref_not_found.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 404, $exception->getCode() );
+			self::assertSame( 'ref_not_found', $exception->failure->reason );
+		}
+
+		self::assertCount( 2, $this->requests() );
+		self::assertStringContainsString( '/refs/branches/deleted-branch?', $this->requests()[0]['url'] );
+		self::assertSame(
+			'https://api.bitbucket.org/2.0/repositories/acme/example?fields=uuid%2Cfull_name',
+			$this->requests()[1]['url']
+		);
+
+		// Tag fallback or probe 429 carries typed rate-limit headers without swallowing them.
+		$this->reset_harness();
+		$this->queue(
+			array(
+				$this->response( 404, $this->error_body() ),
+				$this->response( 404, $this->error_body() ),
+				$this->response(
+					429,
+					$this->error_body(),
+					array(
+						'Retry-After'       => '300',
+						'X-RateLimit-Reset' => '1765856000',
+					)
+				),
+			)
+		);
+
+		try {
+			$this->preparer()->prepare_archive( $this->request( 'missing-branch', false ) );
+			self::fail( 'Expected rate-limited repository probe to throw ProviderRequestFailed.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			$carried = ProviderFailure::carried( $exception );
+			self::assertNotNull( $carried );
+			self::assertSame( 429, $exception->getCode() );
+			self::assertSame( 'rate_limited', $carried->reason );
+			self::assertSame( 300, $carried->retry_after );
+			self::assertSame( 1765856000, $carried->reset_at );
+			$this->assert_safe_failure( $exception );
+		}
+	}
+
+	public function test_rate_limited_archive_resolution_carries_typed_retry_headers(): void {
+		$this->queue(
+			array(
+				$this->response(
+					429,
+					$this->error_body(),
+					array(
+						'Retry-After'       => '90',
+						'X-RateLimit-Reset' => '1765857000',
+					)
+				),
+			)
+		);
+
+		try {
+			$this->preparer()->prepare_archive( $this->request( 'main', false ) );
+			self::fail( 'Expected rate-limited branch resolution to throw ProviderRequestFailed.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 429, $exception->getCode() );
+			self::assertSame( 'rate_limited', $exception->failure->reason );
+			self::assertSame( 90, $exception->failure->retry_after );
+			self::assertSame( 1765857000, $exception->failure->reset_at );
+			$this->assert_safe_failure( $exception );
+		}
+
+		$this->assert_no_archive_hooks();
+	}
+
 	private function error_body(): string {
 		return '{"error":"' . self::RESPONSE_CANARY . '"}';
 	}
@@ -1036,11 +1215,15 @@ final class BitbucketArchivePreparerTest extends TestCase {
 		return $json;
 	}
 
-	/** @return array<string, mixed> */
-	private function response( int $status, string $body ): array {
+	/**
+	 * @param array<string, mixed> $headers Optional HTTP response headers.
+	 * @return array<string, mixed>
+	 */
+	private function response( int $status, string $body, array $headers = array() ): array {
 		return array(
 			'response' => array( 'code' => $status ),
 			'body'     => $body,
+			'headers'  => $headers,
 		);
 	}
 
