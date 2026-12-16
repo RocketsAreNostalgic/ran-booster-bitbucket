@@ -9,18 +9,24 @@ use RAN\RepositoryProvider\ArchiveRequest;
 use RAN\RepositoryProvider\AuthenticatedPreparedArchive;
 use RAN\RepositoryProvider\GitReferenceSyntax;
 use RAN\RepositoryProvider\PreparedArchive;
+use RAN\RepositoryProvider\ProviderFailure;
+use RAN\RepositoryProvider\ProviderRequestFailed;
 use RAN\RepositoryProvider\RepositoryReference;
 use RAN\RepositoryProvider\StaleDeployment;
 use RuntimeException;
 use SensitiveParameter;
 
+/**
+ * Resolves Bitbucket Cloud references to repository-bound immutable archive URLs.
+ */
 final readonly class BitbucketArchivePreparer {
 
-	private const API_BASE      = 'https://api.bitbucket.org/2.0/repositories/';
-	private const ARCHIVE_BASE  = 'https://bitbucket.org/';
-	private const BRANCH_FIELDS = 'name,target.hash,target.repository.uuid,target.repository.full_name';
-	private const TAG_FIELDS    = 'name,target.hash,target.repository.uuid,target.repository.full_name';
-	private const COMMIT_FIELDS = 'hash,repository.uuid,repository.full_name';
+	private const API_BASE                = 'https://api.bitbucket.org/2.0/repositories/';
+	private const ARCHIVE_BASE            = 'https://bitbucket.org/';
+	private const BRANCH_FIELDS           = 'name,target.hash,target.repository.uuid,target.repository.full_name';
+	private const TAG_FIELDS              = 'name,target.hash,target.repository.uuid,target.repository.full_name';
+	private const COMMIT_FIELDS           = 'hash,repository.uuid,repository.full_name';
+	private const REPOSITORY_PROBE_FIELDS = 'uuid,full_name';
 
 	public function __construct(
 		private BitbucketCredentialLoader $credentials,
@@ -166,7 +172,8 @@ final readonly class BitbucketArchivePreparer {
 				$full_name,
 				$provider_repository_id,
 				$ref,
-				$credential
+				$credential,
+				false
 			);
 		} catch ( RuntimeException $exception ) {
 			if ( 404 !== $exception->getCode() ) {
@@ -174,14 +181,28 @@ final readonly class BitbucketArchivePreparer {
 			}
 		}
 
-		return $this->resolve_tag(
-			$workspace,
-			$repository_slug,
-			$full_name,
-			$provider_repository_id,
-			$ref,
-			$credential
-		);
+		try {
+			return $this->resolve_tag(
+				$workspace,
+				$repository_slug,
+				$full_name,
+				$provider_repository_id,
+				$ref,
+				$credential
+			);
+		} catch ( RuntimeException $exception ) {
+			if ( 404 !== $exception->getCode() ) {
+				throw $exception;
+			}
+
+			$this->fail_missing_branch(
+				$workspace,
+				$repository_slug,
+				$full_name,
+				$provider_repository_id,
+				$credential
+			);
+		}
 	}
 
 	private function resolve_tag(
@@ -213,7 +234,8 @@ final readonly class BitbucketArchivePreparer {
 		string $full_name,
 		?string $provider_repository_id,
 		string $ref,
-		#[SensitiveParameter] ?BitbucketCredential $credential
+		#[SensitiveParameter] ?BitbucketCredential $credential,
+		bool $probe_on_not_found = true
 	): string {
 		$branch = $this->validate_branch( $ref );
 		$url    = self::API_BASE
@@ -225,7 +247,21 @@ final readonly class BitbucketArchivePreparer {
 			. '?'
 			. http_build_query( array( 'fields' => self::BRANCH_FIELDS ), '', '&', PHP_QUERY_RFC3986 );
 
-		$data = $this->request_json( $url, $credential, 'branch' );
+		try {
+			$data = $this->request_json( $url, $credential, 'branch' );
+		} catch ( RuntimeException $exception ) {
+			if ( $probe_on_not_found && 404 === $exception->getCode() ) {
+				$this->fail_missing_branch(
+					$workspace,
+					$repository_slug,
+					$full_name,
+					$provider_repository_id,
+					$credential
+				);
+			}
+
+			throw $exception;
+		}
 
 		return $this->resolved_named_ref( $data, $branch, $full_name, $provider_repository_id, 'branch' );
 	}
@@ -311,7 +347,7 @@ final readonly class BitbucketArchivePreparer {
 			}
 
 			if ( BitbucketApiException::BLOCKED_BY_SITE === $exception->get_reason() ) {
-				throw new RuntimeException( 'This site blocked the Bitbucket API request.', 502 );
+				throw new ProviderRequestFailed( new ProviderFailure( 'blocked_by_site' ) );
 			}
 
 			if ( BitbucketApiException::TRANSPORT_ERROR === $exception->get_reason() ) {
@@ -321,7 +357,10 @@ final readonly class BitbucketArchivePreparer {
 			$this->throw_invalid_response( $kind );
 		}
 
-		$this->assert_successful_response( $response, $kind );
+		$failure = $response->to_provider_failure();
+		if ( null !== $failure ) {
+			throw new ProviderRequestFailed( $failure );
+		}
 
 		$data = json_decode( $response->get_body(), true, 512, JSON_BIGINT_AS_STRING );
 
@@ -332,45 +371,24 @@ final readonly class BitbucketArchivePreparer {
 		return $data;
 	}
 
-	private function assert_successful_response( BitbucketApiResponse $response, string $kind ): void {
-		$status = $response->get_status();
-		$action = 'commit' === $kind ? 'verifying' : 'resolving';
+	private function fail_missing_branch(
+		string $workspace,
+		string $repository_slug,
+		string $full_name,
+		?string $provider_repository_id,
+		#[SensitiveParameter] ?BitbucketCredential $credential
+	): never {
+		$url = self::API_BASE
+			. rawurlencode( $workspace )
+			. '/'
+			. rawurlencode( $repository_slug )
+			. '?'
+			. http_build_query( array( 'fields' => self::REPOSITORY_PROBE_FIELDS ), '', '&', PHP_QUERY_RFC3986 );
 
-		if ( 400 === $status ) {
-			throw new RuntimeException( 'Bitbucket rejected the repository ' . $kind . '.', 400 );
-		}
+		$data = $this->request_json( $url, $credential, 'repository' );
+		$this->assert_repository_identity( $data, $full_name, $provider_repository_id, 'repository' );
 
-		if ( 401 === $status ) {
-			throw new RuntimeException( 'Bitbucket rejected the selected credential while ' . $action . ' the repository ' . $kind . '.', 401 );
-		}
-
-		if ( 403 === $status ) {
-			throw new RuntimeException( 'Bitbucket denied access while ' . $action . ' the repository ' . $kind . '.', 403 );
-		}
-
-		if ( 404 === $status ) {
-			throw new RuntimeException( 'Bitbucket could not find that repository ' . $kind . ', or the selected credential cannot access it.', 404 );
-		}
-
-		if ( 410 === $status ) {
-			throw new RuntimeException( 'The requested Bitbucket repository ' . $kind . ' is no longer available.', 410 );
-		}
-
-		if ( 429 === $status ) {
-			throw new RuntimeException( 'Bitbucket rate-limited repository access. Try again later.', 429 );
-		}
-
-		if ( 504 === $status ) {
-			throw new RuntimeException( 'Bitbucket could not resolve the requested revision.', 504 );
-		}
-
-		if ( in_array( $status, array( 502, 503 ), true ) ) {
-			throw new RuntimeException( 'Bitbucket could not resolve the requested revision.', 502 );
-		}
-
-		if ( $status < 200 || $status >= 300 ) {
-			throw new RuntimeException( 'Bitbucket could not resolve the repository ' . $kind . '.', 502 );
-		}
+		throw new ProviderRequestFailed( new ProviderFailure( 'ref_not_found', 404 ) );
 	}
 
 	private function assert_repository_identity(
@@ -384,10 +402,18 @@ final readonly class BitbucketArchivePreparer {
 
 		if ( ! is_string( $returned_full_name )
 			|| 0 !== strcasecmp( $full_name, $returned_full_name )
-			|| ( null !== $provider_repository_id
-				&& ( ! is_string( $returned_uuid ) || ! hash_equals( $provider_repository_id, $returned_uuid ) ) )
 		) {
 			$this->throw_invalid_response( $kind );
+		}
+
+		if ( null !== $provider_repository_id ) {
+			if ( ! is_string( $returned_uuid ) || '' === trim( $returned_uuid ) ) {
+				$this->throw_invalid_response( $kind );
+			}
+
+			if ( ! hash_equals( $provider_repository_id, $returned_uuid ) ) {
+				throw new ProviderRequestFailed( new ProviderFailure( 'repository_identity_changed' ) );
+			}
 		}
 	}
 

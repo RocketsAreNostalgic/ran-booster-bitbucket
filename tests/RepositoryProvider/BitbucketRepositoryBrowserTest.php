@@ -19,6 +19,8 @@ use RAN\Booster\Bitbucket\BitbucketCredentialValidator;
 use RAN\RepositoryProvider\AuthenticatedWebhookDeliveryEvidence;
 use RAN\RepositoryProvider\ProviderBoundWebhookDeliveryEvidenceReader;
 use RAN\RepositoryProvider\ProviderCode;
+use RAN\RepositoryProvider\ProviderFailure;
+use RAN\RepositoryProvider\ProviderRequestFailed;
 use RAN\RepositoryProvider\RepositoryBrowseRequest;
 use RAN\RepositoryProvider\RepositoryBrowseResult;
 use RAN\RepositoryProvider\RepositoryBrowser;
@@ -776,21 +778,25 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 	}
 
 	public function test_transport_and_statuses_use_fixed_redacted_errors(): void {
+		/** @var list<array{0: mixed, 1: int, 2: ?string, 3: ?string}> $fixtures */
 		$fixtures = array(
-			array( new BitbucketCredentialValidationTransportError(), 504, 'Bitbucket could not be reached. Please try again.' ),
-			array( new BitbucketCredentialValidationTransportError( 'http_request_not_executed' ), 502, 'This site blocked the Bitbucket API request.' ),
-			array( new BitbucketCredentialValidationTransportError( 'http_failure' ), 504, 'Bitbucket could not be reached. Please try again.' ),
-			array( $this->response( 400, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 400, null ),
-			array( $this->response( 401, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 401, null ),
-			array( $this->response( 403, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 403, null ),
-			array( $this->response( 404, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 404, null ),
-			array( $this->response( 410, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 410, null ),
-			array( $this->response( 422, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 422, null ),
-			array( $this->response( 429, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 429, null ),
-			array( $this->response( 500, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 502, null ),
+			array( new BitbucketCredentialValidationTransportError(), 504, 'Bitbucket could not be reached. Please try again.', null ),
+			array( new BitbucketCredentialValidationTransportError( 'http_request_not_executed' ), 504, null, 'blocked_by_site' ),
+			array( new BitbucketCredentialValidationTransportError( 'http_failure' ), 504, 'Bitbucket could not be reached. Please try again.', null ),
+			array( $this->response( 301, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 301, null, 'redirect_blocked' ),
+			array( $this->response( 400, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 400, null, 'http_4xx_other' ),
+			array( $this->response( 401, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 401, null, 'credential_rejected' ),
+			array( $this->response( 403, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 403, null, 'permission_denied' ),
+			array( $this->response( 404, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 404, null, 'owner_not_found' ),
+			array( $this->response( 410, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 410, null, 'http_4xx_other' ),
+			array( $this->response( 422, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 422, null, 'http_4xx_other' ),
+			array( $this->response( 429, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 429, null, 'rate_limited' ),
+			array( $this->response( 500, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 500, null, 'http_5xx' ),
+			array( $this->response( 503, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 503, null, 'http_5xx' ),
+			array( $this->response( 504, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 504, null, 'http_5xx' ),
 		);
 
-		foreach ( $fixtures as [$response, $code, $expected_message] ) {
+		foreach ( $fixtures as [$response, $code, $expected_message, $expected_reason] ) {
 			$this->queue( array( $response ) );
 
 			try {
@@ -801,8 +807,61 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 				if ( null !== $expected_message ) {
 					self::assertSame( $expected_message, $exception->getMessage() );
 				}
+				if ( null !== $expected_reason ) {
+					self::assertInstanceOf( ProviderRequestFailed::class, $exception );
+					self::assertSame( $expected_reason, $exception->failure->reason );
+				}
 				$this->assert_safe_message( $exception->getMessage() );
 			}
+		}
+	}
+
+	public function test_rate_limited_browse_and_lookup_carry_typed_provider_failure_headers(): void {
+		$this->queue(
+			array(
+				$this->response(
+					429,
+					'{"error":"' . self::RESPONSE_CANARY . '"}',
+					array(
+						'Retry-After'       => '240',
+						'X-RateLimit-Reset' => '1765855000',
+					)
+				),
+			)
+		);
+
+		try {
+			$this->public_repositories( $this->browser(), 'acme' );
+			self::fail( 'Expected rate-limited browse to throw ProviderRequestFailed.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 429, $exception->getCode() );
+			self::assertSame( 'rate_limited', $exception->failure->reason );
+			self::assertSame( 429, $exception->failure->http_status );
+			self::assertSame( 240, $exception->failure->retry_after );
+			self::assertSame( 1765855000, $exception->failure->reset_at );
+			$this->assert_safe_message( $exception->getMessage() );
+		}
+
+		$this->queue(
+			array(
+				$this->response(
+					429,
+					'{"error":"' . self::RESPONSE_CANARY . '"}',
+					array( 'Retry-After' => '999999' )
+				),
+			)
+		);
+
+		try {
+			$this->browser()->repository( 'acme/plugin' );
+			self::fail( 'Expected rate-limited lookup to throw ProviderRequestFailed.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			$carried = ProviderFailure::carried( $exception );
+			self::assertNotNull( $carried );
+			self::assertSame( 'rate_limited', $carried->reason );
+			self::assertSame( BitbucketApiClient::MAX_RETRY_AFTER, $carried->retry_after );
+			self::assertNull( $carried->reset_at );
+			$this->assert_safe_message( $exception->getMessage() );
 		}
 	}
 
@@ -856,11 +915,15 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 		);
 	}
 
-	/** @return array<string, mixed> */
-	private function response( int $status, string $body ): array {
+	/**
+	 * @param array<string, mixed> $headers Optional HTTP response headers.
+	 * @return array<string, mixed>
+	 */
+	private function response( int $status, string $body, array $headers = array() ): array {
 		return array(
 			'response' => array( 'code' => $status ),
 			'body'     => $body,
+			'headers'  => $headers,
 		);
 	}
 

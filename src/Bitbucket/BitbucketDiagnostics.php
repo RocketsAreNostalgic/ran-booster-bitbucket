@@ -4,13 +4,18 @@ declare(strict_types=1);
 
 namespace RAN\Booster\Bitbucket;
 
+use RAN\RepositoryProvider\CredentialValidationResult;
 use RAN\RepositoryProvider\ProviderDiagnosticBudgetExceeded;
 use RAN\RepositoryProvider\ProviderDiagnosticRequest;
 use RAN\RepositoryProvider\ProviderDiagnosticResult;
 use RAN\RepositoryProvider\ProviderDiagnostics;
+use RAN\RepositoryProvider\ProviderRequestFailed;
 use RuntimeException;
 use Throwable;
 
+/**
+ * Bounded credential and repository reachability diagnostics for Bitbucket Cloud.
+ */
 final readonly class BitbucketDiagnostics implements ProviderDiagnostics {
 
 	public function __construct(
@@ -54,31 +59,55 @@ final readonly class BitbucketDiagnostics implements ProviderDiagnostics {
 			);
 		}
 
-		if ( \RAN\RepositoryProvider\CredentialValidationResult::RATE_LIMITED === $result->reason ) {
+		$carried_failure = null !== $result->failure ? new ProviderRequestFailed( $result->failure ) : null;
+
+		if ( CredentialValidationResult::RATE_LIMITED === $result->reason ) {
 			return new ProviderDiagnosticResult(
 				ProviderDiagnosticResult::WARNING,
 				'bb.credential.rate_limited',
 				'Bitbucket rate-limited credential validation.',
-				'Try the check again after the rate limit resets.'
+				'Try the check again after the rate limit resets.',
+				$carried_failure
 			);
 		}
 
 		if ( in_array(
 			$result->reason,
 			array(
-				\RAN\RepositoryProvider\CredentialValidationResult::UNAVAILABLE,
-				\RAN\RepositoryProvider\CredentialValidationResult::INVALID_RESPONSE,
+				CredentialValidationResult::UNAVAILABLE,
+				CredentialValidationResult::INVALID_RESPONSE,
 			),
 			true
 		) ) {
-			return $this->unavailable_result( 'bb.credential.unavailable', 'Bitbucket credential validation could not be completed.' );
+			return $this->unavailable_result( 'bb.credential.unavailable', 'Bitbucket credential validation could not be completed.', $carried_failure );
+		}
+
+		if ( 'permission_denied' === $result->failure?->reason ) {
+			return new ProviderDiagnosticResult(
+				ProviderDiagnosticResult::FAILED,
+				'bb.credential.denied',
+				'Bitbucket denied access with the selected credential.',
+				'Check the API token scope and workspace access.',
+				$carried_failure
+			);
+		}
+
+		if ( 404 === $result->failure?->http_status ) {
+			return new ProviderDiagnosticResult(
+				ProviderDiagnosticResult::FAILED,
+				'bb.credential.workspace_not_found',
+				'Bitbucket could not find the configured workspace.',
+				'Check the workspace slug and credential access.',
+				$carried_failure
+			);
 		}
 
 		return new ProviderDiagnosticResult(
 			ProviderDiagnosticResult::FAILED,
 			'bb.credential.invalid',
 			'Bitbucket did not accept the selected credential.',
-			'Check the workspace, account email, API token, scope, and expiry.'
+			'Check the workspace, account email, API token, scope, and expiry.',
+			$carried_failure
 		);
 	}
 
@@ -119,7 +148,8 @@ final readonly class BitbucketDiagnostics implements ProviderDiagnostics {
 				ProviderDiagnosticResult::FAILED,
 				'bb.repository.credential_rejected',
 				'Bitbucket rejected the selected credential.',
-				'Check the workspace, account email, API token, and expiry.'
+				'Check the workspace, account email, API token, and expiry.',
+				$exception
 			);
 		}
 
@@ -128,7 +158,8 @@ final readonly class BitbucketDiagnostics implements ProviderDiagnostics {
 				ProviderDiagnosticResult::FAILED,
 				'bb.repository.denied',
 				'Bitbucket denied access to the selected repository.',
-				'Check the API token scope and workspace access.'
+				'Check the API token scope and workspace access.',
+				$exception
 			);
 		}
 
@@ -137,7 +168,8 @@ final readonly class BitbucketDiagnostics implements ProviderDiagnostics {
 				ProviderDiagnosticResult::FAILED,
 				'bb.repository.not_found',
 				'Bitbucket could not find the selected repository with this credential.',
-				'Check the repository name, workspace, and credential access.'
+				'Check the repository name, workspace, and credential access.',
+				$exception
 			);
 		}
 
@@ -146,7 +178,8 @@ final readonly class BitbucketDiagnostics implements ProviderDiagnostics {
 				ProviderDiagnosticResult::WARNING,
 				'bb.repository.rate_limited',
 				'Bitbucket rate-limited the repository check.',
-				'Try the check again after the rate limit resets.'
+				'Try the check again after the rate limit resets.',
+				$exception
 			);
 		}
 

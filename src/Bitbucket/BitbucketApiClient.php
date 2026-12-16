@@ -4,10 +4,17 @@ declare(strict_types=1);
 
 namespace RAN\Booster\Bitbucket;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use SensitiveParameter;
 
+/**
+ * Bounded HTTP client for allow-listed Bitbucket Cloud repository endpoints.
+ */
 final readonly class BitbucketApiClient {
 
+	public const MAX_RETRY_AFTER              = 86400;
+	private const HTTP_DATE_FORMAT            = 'D, d M Y H:i:s \G\M\T';
 	private const API_ORIGIN                  = 'https://api.bitbucket.org';
 	private const API_PATH                    = '/2.0/repositories/';
 	private const CREDENTIAL_QUERY_PARAMETERS = array(
@@ -84,8 +91,67 @@ final readonly class BitbucketApiClient {
 
 		return new BitbucketApiResponse(
 			(int) wp_remote_retrieve_response_code( $response ),
-			wp_remote_retrieve_body( $response )
+			wp_remote_retrieve_body( $response ),
+			self::parse_retry_after( $response ),
+			self::parse_rate_limit_reset_at( $response )
 		);
+	}
+
+	/**
+	 * Parse Retry-After as whole seconds (1..86400), clamping oversized values and
+	 * converting RFC 9110 IMF-fixdate headers relative to $now.
+	 *
+	 * @param array<string, mixed> $response Raw WordPress HTTP response.
+	 */
+	public static function parse_retry_after( #[SensitiveParameter] array $response, ?int $now = null ): ?int {
+		$raw      = wp_remote_retrieve_header( $response, 'retry-after' );
+		$resolved = null;
+
+		foreach ( is_array( $raw ) ? $raw : array( $raw ) as $value ) {
+			if ( ! is_string( $value ) ) {
+				continue;
+			}
+
+			$seconds = self::parse_positive_integer( $value, self::MAX_RETRY_AFTER, true );
+			if ( null === $seconds ) {
+				$trimmed  = trim( $value );
+				$retry_at = DateTimeImmutable::createFromFormat( '!' . self::HTTP_DATE_FORMAT, $trimmed, new DateTimeZone( 'GMT' ) );
+				if ( false !== $retry_at && $retry_at->format( self::HTTP_DATE_FORMAT ) === $trimmed ) {
+					$delta = $retry_at->getTimestamp() - ( $now ?? time() );
+					if ( $delta >= 1 ) {
+						$seconds = min( self::MAX_RETRY_AFTER, $delta );
+					}
+				}
+			}
+
+			if ( null !== $seconds && ( null === $resolved || $seconds > $resolved ) ) {
+				$resolved = $seconds;
+			}
+		}
+
+		return $resolved;
+	}
+
+	/**
+	 * Parse X-RateLimit-Reset as a positive Unix timestamp.
+	 *
+	 * @param array<string, mixed> $response Raw WordPress HTTP response.
+	 */
+	public static function parse_rate_limit_reset_at( #[SensitiveParameter] array $response ): ?int {
+		$raw = wp_remote_retrieve_header( $response, 'x-ratelimit-reset' );
+
+		foreach ( is_array( $raw ) ? $raw : array( $raw ) as $value ) {
+			if ( ! is_string( $value ) ) {
+				continue;
+			}
+
+			$reset = self::parse_positive_integer( $value, PHP_INT_MAX, false );
+			if ( null !== $reset ) {
+				return $reset;
+			}
+		}
+
+		return null;
 	}
 
 	private function assert_allowed_url( string $url ): void {
@@ -180,5 +246,33 @@ final readonly class BitbucketApiClient {
 		}
 
 		return array();
+	}
+
+	private static function parse_positive_integer( string $value, int $maximum, bool $clamp ): ?int {
+		$trimmed = trim( $value );
+		if ( 1 !== preg_match( '/\A[0-9]+\z/', $trimmed ) ) {
+			return null;
+		}
+
+		$normalized = ltrim( $trimmed, '0' );
+		if ( '' === $normalized ) {
+			return null;
+		}
+
+		$number = filter_var(
+			$normalized,
+			FILTER_VALIDATE_INT,
+			array(
+				'options' => array(
+					'min_range' => 1,
+					'max_range' => $maximum,
+				),
+			)
+		);
+		if ( false !== $number ) {
+			return $number;
+		}
+
+		return $clamp ? $maximum : null;
 	}
 }

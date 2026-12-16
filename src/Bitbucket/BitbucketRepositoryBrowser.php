@@ -6,6 +6,8 @@ namespace RAN\Booster\Bitbucket;
 
 use InvalidArgumentException;
 use RAN\RepositoryProvider\ProviderCode;
+use RAN\RepositoryProvider\ProviderFailure;
+use RAN\RepositoryProvider\ProviderRequestFailed;
 use RAN\RepositoryProvider\RepositoryBrowseMode;
 use RAN\RepositoryProvider\RepositoryBrowseRequest;
 use RAN\RepositoryProvider\RepositoryBrowseResult;
@@ -94,7 +96,7 @@ final readonly class BitbucketRepositoryBrowser {
 		$response = $this->request(
 			$url,
 			$credential,
-			'Bitbucket could not find that repository, or the selected credential cannot access it.',
+			'repository_not_found_or_no_access',
 			$timeout,
 			$response_size
 		);
@@ -163,7 +165,7 @@ final readonly class BitbucketRepositoryBrowser {
 				$response = $this->request(
 					$url,
 					$credential,
-					'Bitbucket could not find that workspace.',
+					'owner_not_found',
 					$browse_request->claim_remote_call(),
 					$browse_request->get_response_size_limit(),
 					504,
@@ -269,7 +271,7 @@ final readonly class BitbucketRepositoryBrowser {
 	private function request(
 		string $url,
 		#[SensitiveParameter] ?BitbucketCredential $credential,
-		string $not_found_message,
+		string $not_found_reason,
 		float|int $timeout = 15,
 		int $response_size = 262144,
 		int $transport_status = 502,
@@ -283,7 +285,7 @@ final readonly class BitbucketRepositoryBrowser {
 			}
 
 			if ( BitbucketApiException::BLOCKED_BY_SITE === $exception->get_reason() ) {
-				throw new RuntimeException( 'This site blocked the Bitbucket API request.', 502 );
+				throw new ProviderRequestFailed( new ProviderFailure( 'blocked_by_site' ) );
 			}
 
 			if ( BitbucketApiException::TRANSPORT_ERROR === $exception->get_reason() ) {
@@ -293,34 +295,9 @@ final readonly class BitbucketRepositoryBrowser {
 			throw new RuntimeException( 'Bitbucket returned an invalid API response.', $invalid_status );
 		}
 
-		$status = $response->get_status();
-
-		if ( 401 === $status ) {
-			throw new RuntimeException( 'Bitbucket rejected the selected credential.', 401 );
-		}
-
-		if ( 403 === $status ) {
-			throw new RuntimeException( 'Bitbucket denied repository access. Check credential permissions.', 403 );
-		}
-
-		if ( 404 === $status ) {
-			throw new RuntimeException( $not_found_message, 404 );
-		}
-
-		if ( 410 === $status ) {
-			throw new RuntimeException( 'The requested Bitbucket repository resource is no longer available.', 410 );
-		}
-
-		if ( 429 === $status ) {
-			throw new RuntimeException( 'Bitbucket rate-limited repository access. Try again later.', 429 );
-		}
-
-		if ( $status >= 400 && $status < 500 ) {
-			throw new RuntimeException( 'Bitbucket rejected the repository request.', $status );
-		}
-
-		if ( $status < 200 || $status >= 300 ) {
-			throw new RuntimeException( 'Bitbucket repository access failed. Please try again.', 502 );
+		$failure = $response->to_provider_failure( $not_found_reason );
+		if ( null !== $failure ) {
+			throw new ProviderRequestFailed( $failure );
 		}
 
 		return $response;

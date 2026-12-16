@@ -84,3 +84,30 @@ function wp_remote_retrieve_response_code( array $response ): int {
 function wp_remote_retrieve_body( array $response ): string {
 	return isset( $response['body'] ) && is_string( $response['body'] ) ? $response['body'] : '';
 }
+
+/**
+ * @param array<string, mixed> $response Response fixture.
+ * @return string|list<string>
+ */
+function wp_remote_retrieve_header( array $response, string $header ): string|array {
+	$headers = $response['headers'] ?? null;
+	if ( ! is_array( $headers ) ) {
+		return '';
+	}
+
+	$needle = strtolower( $header );
+	foreach ( $headers as $name => $value ) {
+		if ( is_string( $name ) && strtolower( $name ) === $needle ) {
+			if ( is_string( $value ) ) {
+				return $value;
+			}
+			if ( is_array( $value ) ) {
+				return array_values( array_filter( $value, 'is_string' ) );
+			}
+
+			return '';
+		}
+	}
+
+	return '';
+}

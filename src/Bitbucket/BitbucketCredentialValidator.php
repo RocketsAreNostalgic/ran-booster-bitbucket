@@ -6,8 +6,12 @@ namespace RAN\Booster\Bitbucket;
 
 use RAN\RepositoryProvider\CredentialValidationResult;
 use RAN\RepositoryProvider\CredentialValidator;
+use RAN\RepositoryProvider\ProviderFailure;
 use RuntimeException;
 
+/**
+ * Validates saved Bitbucket Cloud API tokens against their configured workspace endpoint.
+ */
 final readonly class BitbucketCredentialValidator implements CredentialValidator {
 
 	private const API_BASE = 'https://api.bitbucket.org/2.0/repositories/';
@@ -34,29 +38,24 @@ final readonly class BitbucketCredentialValidator implements CredentialValidator
 				throw new RuntimeException( 'The Bitbucket API request URL is not allowed.', 500 );
 			}
 
-			if ( in_array(
-				$exception->get_reason(),
-				array( BitbucketApiException::TRANSPORT_ERROR, BitbucketApiException::BLOCKED_BY_SITE ),
-				true
-			) ) {
-				return CredentialValidationResult::unavailable();
+			if ( BitbucketApiException::BLOCKED_BY_SITE === $exception->get_reason() ) {
+				return CredentialValidationResult::unavailable( new ProviderFailure( 'blocked_by_site' ) );
+			}
+
+			if ( BitbucketApiException::TRANSPORT_ERROR === $exception->get_reason() ) {
+				return CredentialValidationResult::unavailable( new ProviderFailure( 'transport_other' ) );
 			}
 
 			return CredentialValidationResult::invalid_response();
 		}
 
-		$status = $response->get_status();
-
-		if ( in_array( $status, array( 401, 403, 404 ), true ) ) {
-			return CredentialValidationResult::invalid();
-		}
-
-		if ( 429 === $status ) {
-			return CredentialValidationResult::rate_limited();
-		}
-
-		if ( $status < 200 || $status >= 300 ) {
-			return CredentialValidationResult::unavailable();
+		$failure = $response->to_provider_failure( 'http_4xx_other' );
+		if ( null !== $failure ) {
+			return match ( $response->get_status() ) {
+				401, 403, 404 => CredentialValidationResult::invalid( $failure ),
+				429 => CredentialValidationResult::rate_limited( $failure ),
+				default => CredentialValidationResult::unavailable( $failure ),
+			};
 		}
 
 		$body = json_decode( $response->get_body() );
