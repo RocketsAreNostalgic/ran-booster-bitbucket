@@ -3,6 +3,13 @@
 All notable changes are documented here. Release Please maintains released
 sections from Conventional Commits.
 
+## [0.1.0-beta.23](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/compare/v0.1.0-beta.22...v0.1.0-beta.23) (2026-12-16)
+
+
+### Features
+
+* **bitbucket:** add failure detail and actionable notice ([#155](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues/155)) ([e0846e2](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/commit/e0846e25c50bb879529746711eefc318c87e84be))
+
 ## [0.1.0-beta.22](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/compare/v0.1.0-beta.21...v0.1.0-beta.22) (2026-12-13)
 
 
