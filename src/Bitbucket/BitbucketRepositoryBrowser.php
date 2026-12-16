@@ -285,7 +285,7 @@ final readonly class BitbucketRepositoryBrowser {
 			}
 
 			if ( BitbucketApiException::BLOCKED_BY_SITE === $exception->get_reason() ) {
-				throw new RuntimeException( 'This site blocked the Bitbucket API request.', 502 );
+				throw new ProviderRequestFailed( new ProviderFailure( 'blocked_by_site' ) );
 			}
 
 			if ( BitbucketApiException::TRANSPORT_ERROR === $exception->get_reason() ) {
@@ -295,41 +295,9 @@ final readonly class BitbucketRepositoryBrowser {
 			throw new RuntimeException( 'Bitbucket returned an invalid API response.', $invalid_status );
 		}
 
-		$status = $response->get_status();
-
-		if ( 401 === $status ) {
-			throw new ProviderRequestFailed( new ProviderFailure( 'credential_rejected', 401 ) );
-		}
-
-		if ( 403 === $status ) {
-			throw new ProviderRequestFailed( new ProviderFailure( 'permission_denied', 403 ) );
-		}
-
-		if ( 404 === $status ) {
-			throw new ProviderRequestFailed( new ProviderFailure( $not_found_reason, 404 ) );
-		}
-
-		if ( 410 === $status ) {
-			throw new ProviderRequestFailed( new ProviderFailure( 'ref_not_found', 410 ) );
-		}
-
-		if ( 429 === $status ) {
-			throw new ProviderRequestFailed(
-				new ProviderFailure(
-					'rate_limited',
-					429,
-					$response->get_retry_after(),
-					$response->get_rate_limit_reset_at()
-				)
-			);
-		}
-
-		if ( $status >= 400 && $status < 500 ) {
-			throw new ProviderRequestFailed( new ProviderFailure( 'http_4xx_other', $status ) );
-		}
-
-		if ( $status < 200 || $status >= 300 ) {
-			throw new ProviderRequestFailed( new ProviderFailure( 'http_5xx' ) );
+		$failure = $response->to_provider_failure( $not_found_reason );
+		if ( null !== $failure ) {
+			throw new ProviderRequestFailed( $failure );
 		}
 
 		return $response;

@@ -49,44 +49,13 @@ final readonly class BitbucketCredentialValidator implements CredentialValidator
 			return CredentialValidationResult::invalid_response();
 		}
 
-		$status = $response->get_status();
-
-		if ( 401 === $status ) {
-			return CredentialValidationResult::invalid( new ProviderFailure( 'credential_rejected', 401 ) );
-		}
-
-		if ( 403 === $status ) {
-			return CredentialValidationResult::invalid( new ProviderFailure( 'permission_denied', 403 ) );
-		}
-
-		if ( 404 === $status ) {
-			return CredentialValidationResult::invalid(
-				new ProviderFailure( 'http_4xx_other', 404, source_code: 'bitbucket.workspace_not_found' )
-			);
-		}
-
-		if ( 429 === $status ) {
-			return CredentialValidationResult::rate_limited(
-				new ProviderFailure(
-					'rate_limited',
-					429,
-					$response->get_retry_after(),
-					$response->get_rate_limit_reset_at()
-				)
-			);
-		}
-
-		if ( $status < 200 || $status >= 300 ) {
-			$reason = match ( true ) {
-				$status >= 300 && $status < 400 => 'redirect_blocked',
-				$status >= 400 && $status < 500 => 'http_4xx_other',
-				$status >= 500 && $status <= 599 => 'http_5xx',
-				default => 'response_invalid',
+		$failure = $response->to_provider_failure( 'http_4xx_other' );
+		if ( null !== $failure ) {
+			return match ( $response->get_status() ) {
+				401, 403, 404 => CredentialValidationResult::invalid( $failure ),
+				429 => CredentialValidationResult::rate_limited( $failure ),
+				default => CredentialValidationResult::unavailable( $failure ),
 			};
-
-			return CredentialValidationResult::unavailable(
-				new ProviderFailure( $reason, $status >= 100 && $status <= 599 ? $status : null )
-			);
 		}
 
 		$body = json_decode( $response->get_body() );

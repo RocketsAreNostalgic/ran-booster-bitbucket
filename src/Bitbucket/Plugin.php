@@ -15,6 +15,7 @@ use RAN\RepositoryProvider\RepositoryProvider;
  */
 final class Plugin {
 
+	// Keep in sync with the literal versions in has_compatible_core() required by scripts/verify-release.php.
 	private const SUPPORTED_PROVIDER_API = 16;
 	private const SUPPORTED_ADDON_API    = 18;
 
@@ -118,91 +119,69 @@ final class Plugin {
 			);
 		}
 
-		$provider_api = $has_provider_api ? constant( 'RAN_BOOSTER_PROVIDER_API_VERSION' ) : null;
-		$addon_api    = $has_addon_api ? constant( 'RAN_BOOSTER_ADDON_API_VERSION' ) : null;
-		$gates        = self::mismatched_api_gates( $provider_api, $addon_api );
-		$gate_summary = implode( '; ', $gates );
-
+		$provider_api    = $has_provider_api ? constant( 'RAN_BOOSTER_PROVIDER_API_VERSION' ) : null;
+		$addon_api       = $has_addon_api ? constant( 'RAN_BOOSTER_ADDON_API_VERSION' ) : null;
 		$extensions_link = self::notice_link(
 			'admin.php?page=ran-booster-extensions',
 			__( 'Open Extensions', 'ran-booster-bitbucket' )
 		);
 
-		$has_newer_core  = ( is_int( $provider_api ) && self::SUPPORTED_PROVIDER_API < $provider_api )
-			|| ( is_int( $addon_api ) && self::SUPPORTED_ADDON_API < $addon_api );
-		$has_older_core  = ( is_int( $provider_api ) && self::SUPPORTED_PROVIDER_API > $provider_api )
-			|| ( is_int( $addon_api ) && self::SUPPORTED_ADDON_API > $addon_api );
-		$has_missing_api = ! is_int( $provider_api ) || ! is_int( $addon_api );
-
-		if ( $has_newer_core && ! $has_older_core && ! $has_missing_api ) {
-			$plugins_addon_link = self::notice_link(
-				'plugins.php?s=' . rawurlencode( 'RAN Booster Bitbucket Cloud' ),
-				__( 'Open Plugins', 'ran-booster-bitbucket' )
-			);
-
-			return sprintf(
-				/* translators: 1: mismatched API requirement summary, 2: link to RAN Booster Extensions, 3: link to Plugins filtered to RAN Booster Bitbucket Cloud. */
-				__( 'RAN Booster Bitbucket Cloud needs an update to match this version of RAN Booster (%1$s). %2$s · %3$s', 'ran-booster-bitbucket' ),
-				esc_html( $gate_summary ),
-				$extensions_link,
-				$plugins_addon_link
-			);
-		}
-
-		if ( $has_older_core && ! $has_newer_core && ! $has_missing_api ) {
-			return sprintf(
-				/* translators: 1: mismatched API requirement summary, 2: link to RAN Booster Extensions, 3: link to Plugins filtered to RAN Booster. */
-				__( 'RAN Booster needs an update for RAN Booster Bitbucket Cloud (%1$s). %2$s · %3$s', 'ran-booster-bitbucket' ),
-				esc_html( $gate_summary ),
-				$extensions_link,
-				$plugins_booster_link
-			);
-		}
-
-		return sprintf(
-			/* translators: 1: mismatched API requirement summary, 2: link to RAN Booster Extensions, 3: link to Plugins filtered to RAN Booster. */
-			__( 'RAN Booster Bitbucket Cloud is not compatible with this version of RAN Booster (%1$s). %2$s · %3$s', 'ran-booster-bitbucket' ),
-			esc_html( $gate_summary ),
-			$extensions_link,
-			$plugins_booster_link
-		);
-	}
-
-	/** @return list<string> */
-	private static function mismatched_api_gates( mixed $provider_api, mixed $addon_api ): array {
-		$gates = array();
-
-		if ( self::SUPPORTED_PROVIDER_API !== $provider_api ) {
-			$gates[] = is_int( $provider_api )
-				? sprintf(
+		if ( is_int( $provider_api ) && is_int( $addon_api ) ) {
+			$gates = array();
+			if ( self::SUPPORTED_PROVIDER_API !== $provider_api ) {
+				$gates[] = sprintf(
 					/* translators: 1: required Provider API version, 2: installed RAN Booster Provider API version. */
 					__( 'requires Provider API %1$d, RAN Booster provides %2$d', 'ran-booster-bitbucket' ),
 					self::SUPPORTED_PROVIDER_API,
 					$provider_api
-				)
-				: sprintf(
-					/* translators: %d: required Provider API version. */
-					__( 'requires Provider API %d', 'ran-booster-bitbucket' ),
-					self::SUPPORTED_PROVIDER_API
 				);
-		}
+			}
 
-		if ( self::SUPPORTED_ADDON_API !== $addon_api ) {
-			$gates[] = is_int( $addon_api )
-				? sprintf(
+			if ( self::SUPPORTED_ADDON_API !== $addon_api ) {
+				$gates[] = sprintf(
 					/* translators: 1: required Add-on API version, 2: installed RAN Booster Add-on API version. */
 					__( 'requires Add-on API %1$d, RAN Booster provides %2$d', 'ran-booster-bitbucket' ),
 					self::SUPPORTED_ADDON_API,
 					$addon_api
-				)
-				: sprintf(
-					/* translators: %d: required Add-on API version. */
-					__( 'requires Add-on API %d', 'ran-booster-bitbucket' ),
-					self::SUPPORTED_ADDON_API
 				);
+			}
+
+			$gate_summary = esc_html( implode( '; ', $gates ) );
+
+			if ( self::SUPPORTED_PROVIDER_API <= $provider_api && self::SUPPORTED_ADDON_API <= $addon_api ) {
+				$plugins_addon_link = self::notice_link(
+					'plugins.php?s=' . rawurlencode( 'RAN Booster Bitbucket Cloud' ),
+					__( 'Open Plugins', 'ran-booster-bitbucket' )
+				);
+
+				return sprintf(
+					/* translators: 1: mismatched API requirement summary, 2: link to RAN Booster Extensions, 3: link to Plugins filtered to RAN Booster Bitbucket Cloud. */
+					__( 'RAN Booster Bitbucket Cloud needs an update to match this version of RAN Booster (%1$s). %2$s · %3$s', 'ran-booster-bitbucket' ),
+					$gate_summary,
+					$extensions_link,
+					$plugins_addon_link
+				);
+			}
+
+			if ( self::SUPPORTED_PROVIDER_API >= $provider_api && self::SUPPORTED_ADDON_API >= $addon_api ) {
+				return sprintf(
+					/* translators: 1: mismatched API requirement summary, 2: link to RAN Booster Extensions, 3: link to Plugins filtered to RAN Booster. */
+					__( 'RAN Booster needs an update for RAN Booster Bitbucket Cloud (%1$s). %2$s · %3$s', 'ran-booster-bitbucket' ),
+					$gate_summary,
+					$extensions_link,
+					$plugins_booster_link
+				);
+			}
 		}
 
-		return $gates;
+		return sprintf(
+			/* translators: 1: required Provider API version, 2: required Add-on API version, 3: link to RAN Booster Extensions, 4: link to Plugins filtered to RAN Booster. */
+			__( 'RAN Booster Bitbucket Cloud is not compatible with this version of RAN Booster (requires Provider API %1$d and Add-on API %2$d). %3$s · %4$s', 'ran-booster-bitbucket' ),
+			self::SUPPORTED_PROVIDER_API,
+			self::SUPPORTED_ADDON_API,
+			$extensions_link,
+			$plugins_booster_link
+		);
 	}
 
 	private static function notice_link( string $path, string $label ): string {

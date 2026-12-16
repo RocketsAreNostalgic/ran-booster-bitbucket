@@ -778,21 +778,25 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 	}
 
 	public function test_transport_and_statuses_use_fixed_redacted_errors(): void {
+		/** @var list<array{0: mixed, 1: int, 2: ?string, 3: ?string}> $fixtures */
 		$fixtures = array(
-			array( new BitbucketCredentialValidationTransportError(), 504, 'Bitbucket could not be reached. Please try again.' ),
-			array( new BitbucketCredentialValidationTransportError( 'http_request_not_executed' ), 502, 'This site blocked the Bitbucket API request.' ),
-			array( new BitbucketCredentialValidationTransportError( 'http_failure' ), 504, 'Bitbucket could not be reached. Please try again.' ),
-			array( $this->response( 400, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 400, null ),
-			array( $this->response( 401, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 401, null ),
-			array( $this->response( 403, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 403, null ),
-			array( $this->response( 404, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 404, null ),
-			array( $this->response( 410, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 410, null ),
-			array( $this->response( 422, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 422, null ),
-			array( $this->response( 429, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 429, null ),
-			array( $this->response( 500, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 502, null ),
+			array( new BitbucketCredentialValidationTransportError(), 504, 'Bitbucket could not be reached. Please try again.', null ),
+			array( new BitbucketCredentialValidationTransportError( 'http_request_not_executed' ), 504, null, 'blocked_by_site' ),
+			array( new BitbucketCredentialValidationTransportError( 'http_failure' ), 504, 'Bitbucket could not be reached. Please try again.', null ),
+			array( $this->response( 301, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 301, null, 'redirect_blocked' ),
+			array( $this->response( 400, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 400, null, 'http_4xx_other' ),
+			array( $this->response( 401, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 401, null, 'credential_rejected' ),
+			array( $this->response( 403, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 403, null, 'permission_denied' ),
+			array( $this->response( 404, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 404, null, 'owner_not_found' ),
+			array( $this->response( 410, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 410, null, 'http_4xx_other' ),
+			array( $this->response( 422, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 422, null, 'http_4xx_other' ),
+			array( $this->response( 429, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 429, null, 'rate_limited' ),
+			array( $this->response( 500, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 500, null, 'http_5xx' ),
+			array( $this->response( 503, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 503, null, 'http_5xx' ),
+			array( $this->response( 504, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 504, null, 'http_5xx' ),
 		);
 
-		foreach ( $fixtures as [$response, $code, $expected_message] ) {
+		foreach ( $fixtures as [$response, $code, $expected_message, $expected_reason] ) {
 			$this->queue( array( $response ) );
 
 			try {
@@ -802,6 +806,10 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 				self::assertSame( $code, $exception->getCode() );
 				if ( null !== $expected_message ) {
 					self::assertSame( $expected_message, $exception->getMessage() );
+				}
+				if ( null !== $expected_reason ) {
+					self::assertInstanceOf( ProviderRequestFailed::class, $exception );
+					self::assertSame( $expected_reason, $exception->failure->reason );
 				}
 				$this->assert_safe_message( $exception->getMessage() );
 			}

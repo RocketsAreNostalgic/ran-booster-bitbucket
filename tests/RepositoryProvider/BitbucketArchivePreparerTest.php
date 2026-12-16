@@ -8,6 +8,7 @@ require_once __DIR__ . '/BitbucketCredentialValidatorWordPressFunctions.php';
 require_once __DIR__ . '/BitbucketRepositoryBrowserSecretsStub.php';
 require_once __DIR__ . '/AuthenticatedPreparedArchiveWordPressFunctions.php';
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RAN\Activity\ActivityProgress;
 use RAN\RepositoryProvider\AuthenticatedPreparedArchive;
@@ -468,7 +469,7 @@ final class BitbucketArchivePreparerTest extends TestCase {
 			),
 			'uuid mismatch'       => array(
 				$this->branch_body( 'main', self::COMMIT, 'acme/example', '{other-uuid}' ),
-				502,
+				409,
 				null,
 			),
 		);
@@ -484,6 +485,9 @@ final class BitbucketArchivePreparerTest extends TestCase {
 				self::fail( 'Expected the webhook branch guard to reject: ' . $context );
 			} catch ( RuntimeException $exception ) {
 				self::assertSame( $code, $exception->getCode(), $context );
+				if ( 'uuid mismatch' === $context ) {
+					self::assertSame( 'repository_identity_changed', ProviderFailure::carried( $exception )?->reason );
+				}
 				if ( null !== $expected_message ) {
 					self::assertSame( $expected_message, $exception->getMessage(), $context );
 				}
@@ -568,27 +572,29 @@ final class BitbucketArchivePreparerTest extends TestCase {
 	}
 
 	public function test_branch_status_transport_and_malformed_responses_fail_safely_without_archive_hooks(): void {
+		/** @var array<string, array{0: mixed, 1: int, 2: ?string, 3: ?string}> $fixtures */
 		$fixtures = array(
-			'transport'           => array( new BitbucketCredentialValidationTransportError(), 502, 'Bitbucket could not resolve the requested revision.' ),
-			'blocked transport'   => array( new BitbucketCredentialValidationTransportError( 'http_request_not_executed' ), 502, 'This site blocked the Bitbucket API request.' ),
-			'local policy error'  => array( new BitbucketCredentialValidationTransportError( 'local_policy_canary' ), 502, 'Bitbucket could not resolve the requested revision.' ),
-			'no transport'        => array( new BitbucketCredentialValidationTransportError( 'http_failure' ), 502, 'Bitbucket could not resolve the requested revision.' ),
-			'400'                 => array( $this->response( 400, $this->error_body() ), 400, null ),
-			'401'                 => array( $this->response( 401, $this->error_body() ), 401, null ),
-			'403'                 => array( $this->response( 403, $this->error_body() ), 403, null ),
-			'404'                 => array( $this->response( 404, $this->error_body() ), 404, null ),
-			'410'                 => array( $this->response( 410, $this->error_body() ), 410, null ),
-			'429'                 => array( $this->response( 429, $this->error_body() ), 429, null ),
-			'503'                 => array( $this->response( 503, $this->error_body() ), 502, 'Bitbucket could not resolve the requested revision.' ),
-			'502'                 => array( $this->response( 502, $this->error_body() ), 502, 'Bitbucket could not resolve the requested revision.' ),
-			'504'                 => array( $this->response( 504, $this->error_body() ), 504, 'Bitbucket could not resolve the requested revision.' ),
-			'500'                 => array( $this->response( 500, $this->error_body() ), 502, null ),
-			'501'                 => array( $this->response( 501, $this->error_body() ), 502, null ),
-			'505'                 => array( $this->response( 505, $this->error_body() ), 502, null ),
-			'not json'            => array( $this->response( 200, self::RESPONSE_CANARY ), 502, null ),
-			'null json'           => array( $this->response( 200, 'null' ), 502, null ),
-			'scalar json'         => array( $this->response( 200, '42' ), 502, null ),
-			'scalar target'       => array( $this->response( 200, '{"name":"main","target":42}' ), 502, null ),
+			'transport'           => array( new BitbucketCredentialValidationTransportError(), 502, 'Bitbucket could not resolve the requested revision.', null ),
+			'blocked transport'   => array( new BitbucketCredentialValidationTransportError( 'http_request_not_executed' ), 504, null, 'blocked_by_site' ),
+			'local policy error'  => array( new BitbucketCredentialValidationTransportError( 'local_policy_canary' ), 502, 'Bitbucket could not resolve the requested revision.', null ),
+			'no transport'        => array( new BitbucketCredentialValidationTransportError( 'http_failure' ), 502, 'Bitbucket could not resolve the requested revision.', null ),
+			'301'                 => array( $this->response( 301, $this->error_body() ), 301, null, 'redirect_blocked' ),
+			'400'                 => array( $this->response( 400, $this->error_body() ), 400, null, 'http_4xx_other' ),
+			'401'                 => array( $this->response( 401, $this->error_body() ), 401, null, 'credential_rejected' ),
+			'403'                 => array( $this->response( 403, $this->error_body() ), 403, null, 'permission_denied' ),
+			'404'                 => array( $this->response( 404, $this->error_body() ), 404, null, 'repository_not_found_or_no_access' ),
+			'410'                 => array( $this->response( 410, $this->error_body() ), 410, null, 'http_4xx_other' ),
+			'429'                 => array( $this->response( 429, $this->error_body() ), 429, null, 'rate_limited' ),
+			'503'                 => array( $this->response( 503, $this->error_body() ), 503, null, 'http_5xx' ),
+			'502'                 => array( $this->response( 502, $this->error_body() ), 502, null, 'http_5xx' ),
+			'504'                 => array( $this->response( 504, $this->error_body() ), 504, null, 'http_5xx' ),
+			'500'                 => array( $this->response( 500, $this->error_body() ), 500, null, 'http_5xx' ),
+			'501'                 => array( $this->response( 501, $this->error_body() ), 501, null, 'http_5xx' ),
+			'505'                 => array( $this->response( 505, $this->error_body() ), 505, null, 'http_5xx' ),
+			'not json'            => array( $this->response( 200, self::RESPONSE_CANARY ), 502, null, null ),
+			'null json'           => array( $this->response( 200, 'null' ), 502, null, null ),
+			'scalar json'         => array( $this->response( 200, '42' ), 502, null, null ),
+			'scalar target'       => array( $this->response( 200, '{"name":"main","target":42}' ), 502, null, null ),
 			'scalar repository'   => array(
 				$this->response(
 					200,
@@ -604,6 +610,7 @@ final class BitbucketArchivePreparerTest extends TestCase {
 				),
 				502,
 				null,
+				null,
 			),
 			'missing repository'  => array(
 				$this->response(
@@ -617,15 +624,16 @@ final class BitbucketArchivePreparerTest extends TestCase {
 				),
 				502,
 				null,
+				null,
 			),
-			'missing target'      => array( $this->response( 200, '{"name":"main"}' ), 502, null ),
-			'branch mismatch'     => array( $this->response( 200, $this->branch_body( 'other', self::COMMIT, 'acme/example', self::REPOSITORY_UUID ) ), 502, null ),
-			'invalid hash'        => array( $this->response( 200, $this->branch_body( 'main', 'not-a-hash', 'acme/example', self::REPOSITORY_UUID ) ), 502, null ),
-			'repository mismatch' => array( $this->response( 200, $this->branch_body( 'main', self::COMMIT, 'other/example', self::REPOSITORY_UUID ) ), 502, null ),
-			'uuid mismatch'       => array( $this->response( 200, $this->branch_body( 'main', self::COMMIT, 'acme/example', '{other-uuid}' ) ), 502, null ),
+			'missing target'      => array( $this->response( 200, '{"name":"main"}' ), 502, null, null ),
+			'branch mismatch'     => array( $this->response( 200, $this->branch_body( 'other', self::COMMIT, 'acme/example', self::REPOSITORY_UUID ) ), 502, null, null ),
+			'invalid hash'        => array( $this->response( 200, $this->branch_body( 'main', 'not-a-hash', 'acme/example', self::REPOSITORY_UUID ) ), 502, null, null ),
+			'repository mismatch' => array( $this->response( 200, $this->branch_body( 'main', self::COMMIT, 'other/example', self::REPOSITORY_UUID ) ), 502, null, null ),
+			'uuid mismatch'       => array( $this->response( 200, $this->branch_body( 'main', self::COMMIT, 'acme/example', '{other-uuid}' ) ), 409, null, 'repository_identity_changed' ),
 		);
 
-		foreach ( $fixtures as $name => [$response, $code, $expected_message] ) {
+		foreach ( $fixtures as $name => [$response, $code, $expected_message, $expected_reason] ) {
 			$context = (string) $name;
 			$this->reset_harness();
 			$this->queue( '404' === $context ? array( $response, $response, $response ) : array( $response ) );
@@ -639,6 +647,10 @@ final class BitbucketArchivePreparerTest extends TestCase {
 				if ( null !== $expected_message ) {
 					self::assertSame( $expected_message, $exception->getMessage(), $context );
 				}
+				if ( null !== $expected_reason ) {
+					self::assertInstanceOf( ProviderRequestFailed::class, $exception, $context );
+					self::assertSame( $expected_reason, $exception->failure->reason, $context );
+				}
 				$this->assert_safe_failure( $exception, $context );
 			}
 
@@ -650,31 +662,33 @@ final class BitbucketArchivePreparerTest extends TestCase {
 	}
 
 	public function test_direct_commit_status_transport_and_identity_failures_are_safe_and_hook_free(): void {
+		/** @var array<string, array{0: mixed, 1: int, 2: ?string, 3: ?string}> $fixtures */
 		$fixtures = array(
-			'transport'           => array( new BitbucketCredentialValidationTransportError(), 502, 'Bitbucket could not resolve the requested revision.' ),
-			'blocked transport'   => array( new BitbucketCredentialValidationTransportError( 'http_request_not_executed' ), 502, 'This site blocked the Bitbucket API request.' ),
-			'local policy error'  => array( new BitbucketCredentialValidationTransportError( 'local_policy_canary' ), 502, 'Bitbucket could not resolve the requested revision.' ),
-			'no transport'        => array( new BitbucketCredentialValidationTransportError( 'http_failure' ), 502, 'Bitbucket could not resolve the requested revision.' ),
-			'400'                 => array( $this->response( 400, $this->error_body() ), 400, null ),
-			'401'                 => array( $this->response( 401, $this->error_body() ), 401, null ),
-			'403'                 => array( $this->response( 403, $this->error_body() ), 403, null ),
-			'404'                 => array( $this->response( 404, $this->error_body() ), 404, null ),
-			'410'                 => array( $this->response( 410, $this->error_body() ), 410, null ),
-			'429'                 => array( $this->response( 429, $this->error_body() ), 429, null ),
-			'503'                 => array( $this->response( 503, $this->error_body() ), 502, 'Bitbucket could not resolve the requested revision.' ),
-			'502'                 => array( $this->response( 502, $this->error_body() ), 502, 'Bitbucket could not resolve the requested revision.' ),
-			'504'                 => array( $this->response( 504, $this->error_body() ), 504, 'Bitbucket could not resolve the requested revision.' ),
-			'500'                 => array( $this->response( 500, $this->error_body() ), 502, null ),
-			'501'                 => array( $this->response( 501, $this->error_body() ), 502, null ),
-			'505'                 => array( $this->response( 505, $this->error_body() ), 502, null ),
-			'not json'            => array( $this->response( 200, self::RESPONSE_CANARY ), 502, null ),
-			'missing repository'  => array( $this->response( 200, $this->json( array( 'hash' => self::COMMIT ) ) ), 502, null ),
-			'hash mismatch'       => array( $this->response( 200, $this->commit_body( self::OTHER_COMMIT, 'acme/example', self::REPOSITORY_UUID ) ), 502, null ),
-			'repository mismatch' => array( $this->response( 200, $this->commit_body( self::COMMIT, 'other/example', self::REPOSITORY_UUID ) ), 502, null ),
-			'uuid mismatch'       => array( $this->response( 200, $this->commit_body( self::COMMIT, 'acme/example', '{other-uuid}' ) ), 502, null ),
+			'transport'           => array( new BitbucketCredentialValidationTransportError(), 502, 'Bitbucket could not resolve the requested revision.', null ),
+			'blocked transport'   => array( new BitbucketCredentialValidationTransportError( 'http_request_not_executed' ), 504, null, 'blocked_by_site' ),
+			'local policy error'  => array( new BitbucketCredentialValidationTransportError( 'local_policy_canary' ), 502, 'Bitbucket could not resolve the requested revision.', null ),
+			'no transport'        => array( new BitbucketCredentialValidationTransportError( 'http_failure' ), 502, 'Bitbucket could not resolve the requested revision.', null ),
+			'301'                 => array( $this->response( 301, $this->error_body() ), 301, null, 'redirect_blocked' ),
+			'400'                 => array( $this->response( 400, $this->error_body() ), 400, null, 'http_4xx_other' ),
+			'401'                 => array( $this->response( 401, $this->error_body() ), 401, null, 'credential_rejected' ),
+			'403'                 => array( $this->response( 403, $this->error_body() ), 403, null, 'permission_denied' ),
+			'404'                 => array( $this->response( 404, $this->error_body() ), 404, null, 'repository_not_found_or_no_access' ),
+			'410'                 => array( $this->response( 410, $this->error_body() ), 410, null, 'http_4xx_other' ),
+			'429'                 => array( $this->response( 429, $this->error_body() ), 429, null, 'rate_limited' ),
+			'503'                 => array( $this->response( 503, $this->error_body() ), 503, null, 'http_5xx' ),
+			'502'                 => array( $this->response( 502, $this->error_body() ), 502, null, 'http_5xx' ),
+			'504'                 => array( $this->response( 504, $this->error_body() ), 504, null, 'http_5xx' ),
+			'500'                 => array( $this->response( 500, $this->error_body() ), 500, null, 'http_5xx' ),
+			'501'                 => array( $this->response( 501, $this->error_body() ), 501, null, 'http_5xx' ),
+			'505'                 => array( $this->response( 505, $this->error_body() ), 505, null, 'http_5xx' ),
+			'not json'            => array( $this->response( 200, self::RESPONSE_CANARY ), 502, null, null ),
+			'missing repository'  => array( $this->response( 200, $this->json( array( 'hash' => self::COMMIT ) ) ), 502, null, null ),
+			'hash mismatch'       => array( $this->response( 200, $this->commit_body( self::OTHER_COMMIT, 'acme/example', self::REPOSITORY_UUID ) ), 502, null, null ),
+			'repository mismatch' => array( $this->response( 200, $this->commit_body( self::COMMIT, 'other/example', self::REPOSITORY_UUID ) ), 502, null, null ),
+			'uuid mismatch'       => array( $this->response( 200, $this->commit_body( self::COMMIT, 'acme/example', '{other-uuid}' ) ), 409, null, 'repository_identity_changed' ),
 		);
 
-		foreach ( $fixtures as $name => [$response, $code, $expected_message] ) {
+		foreach ( $fixtures as $name => [$response, $code, $expected_message, $expected_reason] ) {
 			$context = (string) $name;
 			$this->reset_harness();
 			$this->queue( array( $response ) );
@@ -687,6 +701,10 @@ final class BitbucketArchivePreparerTest extends TestCase {
 				self::assertSame( $code, $exception->getCode(), $context );
 				if ( null !== $expected_message ) {
 					self::assertSame( $expected_message, $exception->getMessage(), $context );
+				}
+				if ( null !== $expected_reason ) {
+					self::assertInstanceOf( ProviderRequestFailed::class, $exception, $context );
+					self::assertSame( $expected_reason, $exception->failure->reason, $context );
 				}
 				$this->assert_safe_failure( $exception, $context );
 			}
@@ -1025,153 +1043,254 @@ final class BitbucketArchivePreparerTest extends TestCase {
 		}
 	}
 
-	public function test_missing_branch_after_tag_fallback_distinguishes_ref_not_found_from_no_access(): void {
-		// Readable repository: branch 404 + tag 404 + matching repository probe 200 -> ref_not_found.
-		$this->queue(
-			array(
-				$this->response( 404, $this->error_body() ),
-				$this->response( 404, $this->error_body() ),
-				$this->response(
-					200,
-					$this->json(
-						array(
-							'uuid'      => self::REPOSITORY_UUID,
-							'full_name' => 'acme/example',
-						)
-					)
+	/**
+	 * @return array<string, array{
+	 *     ref: string,
+	 *     expected_branch: ?string,
+	 *     probe_response: mixed,
+	 *     expected_code: int,
+	 *     expected_reason: ?string,
+	 *     expected_http_status: ?int,
+	 *     expected_retry_after: ?int,
+	 *     expected_reset_at: ?int,
+	 *     expected_request_count: int
+	 * }>
+	 */
+	public static function missing_branch_probe_cases(): array {
+		$error_body = '{"error":"' . self::RESPONSE_CANARY . '"}';
+
+		return array(
+			'200 matching uuid after tag fallback' => array(
+				'ref'                    => 'missing-branch',
+				'expected_branch'        => null,
+				'probe_response'         => array(
+					'response' => array( 'code' => 200 ),
+					'body'     => '{"uuid":"' . self::REPOSITORY_UUID . '","full_name":"acme/example"}',
+					'headers'  => array(),
 				),
-			)
+				'expected_code'          => 404,
+				'expected_reason'        => 'ref_not_found',
+				'expected_http_status'   => 404,
+				'expected_retry_after'   => null,
+				'expected_reset_at'      => null,
+				'expected_request_count' => 3,
+			),
+			'200 matching uuid webhook branch'     => array(
+				'ref'                    => self::COMMIT,
+				'expected_branch'        => 'deleted-branch',
+				'probe_response'         => array(
+					'response' => array( 'code' => 200 ),
+					'body'     => '{"uuid":"' . self::REPOSITORY_UUID . '","full_name":"acme/example"}',
+					'headers'  => array(),
+				),
+				'expected_code'          => 404,
+				'expected_reason'        => 'ref_not_found',
+				'expected_http_status'   => 404,
+				'expected_retry_after'   => null,
+				'expected_reset_at'      => null,
+				'expected_request_count' => 2,
+			),
+			'200 mismatched uuid'                  => array(
+				'ref'                    => 'missing-branch',
+				'expected_branch'        => null,
+				'probe_response'         => array(
+					'response' => array( 'code' => 200 ),
+					'body'     => '{"uuid":"{other-uuid}","full_name":"acme/example"}',
+					'headers'  => array(),
+				),
+				'expected_code'          => 409,
+				'expected_reason'        => 'repository_identity_changed',
+				'expected_http_status'   => null,
+				'expected_retry_after'   => null,
+				'expected_reset_at'      => null,
+				'expected_request_count' => 3,
+			),
+			'200 non-json body'                    => array(
+				'ref'                    => 'missing-branch',
+				'expected_branch'        => null,
+				'probe_response'         => array(
+					'response' => array( 'code' => 200 ),
+					'body'     => 'not-json-' . self::RESPONSE_CANARY,
+					'headers'  => array(),
+				),
+				'expected_code'          => 502,
+				'expected_reason'        => null,
+				'expected_http_status'   => null,
+				'expected_retry_after'   => null,
+				'expected_reset_at'      => null,
+				'expected_request_count' => 3,
+			),
+			'404 unreadable repository'            => array(
+				'ref'                    => 'missing-branch',
+				'expected_branch'        => null,
+				'probe_response'         => array(
+					'response' => array( 'code' => 404 ),
+					'body'     => $error_body,
+					'headers'  => array(),
+				),
+				'expected_code'          => 404,
+				'expected_reason'        => 'repository_not_found_or_no_access',
+				'expected_http_status'   => 404,
+				'expected_retry_after'   => null,
+				'expected_reset_at'      => null,
+				'expected_request_count' => 3,
+			),
+			'403 permission denied'                => array(
+				'ref'                    => 'missing-branch',
+				'expected_branch'        => null,
+				'probe_response'         => array(
+					'response' => array( 'code' => 403 ),
+					'body'     => $error_body,
+					'headers'  => array(),
+				),
+				'expected_code'          => 403,
+				'expected_reason'        => 'permission_denied',
+				'expected_http_status'   => 403,
+				'expected_retry_after'   => null,
+				'expected_reset_at'      => null,
+				'expected_request_count' => 3,
+			),
+			'410 gone'                             => array(
+				'ref'                    => 'missing-branch',
+				'expected_branch'        => null,
+				'probe_response'         => array(
+					'response' => array( 'code' => 410 ),
+					'body'     => $error_body,
+					'headers'  => array(),
+				),
+				'expected_code'          => 410,
+				'expected_reason'        => 'http_4xx_other',
+				'expected_http_status'   => 410,
+				'expected_retry_after'   => null,
+				'expected_reset_at'      => null,
+				'expected_request_count' => 3,
+			),
+			'301 redirect'                         => array(
+				'ref'                    => 'missing-branch',
+				'expected_branch'        => null,
+				'probe_response'         => array(
+					'response' => array( 'code' => 301 ),
+					'body'     => $error_body,
+					'headers'  => array(),
+				),
+				'expected_code'          => 301,
+				'expected_reason'        => 'redirect_blocked',
+				'expected_http_status'   => 301,
+				'expected_retry_after'   => null,
+				'expected_reset_at'      => null,
+				'expected_request_count' => 3,
+			),
+			'408 request timeout'                  => array(
+				'ref'                    => 'missing-branch',
+				'expected_branch'        => null,
+				'probe_response'         => array(
+					'response' => array( 'code' => 408 ),
+					'body'     => $error_body,
+					'headers'  => array(),
+				),
+				'expected_code'          => 408,
+				'expected_reason'        => 'http_4xx_other',
+				'expected_http_status'   => 408,
+				'expected_retry_after'   => null,
+				'expected_reset_at'      => null,
+				'expected_request_count' => 3,
+			),
+			'429 rate limited'                     => array(
+				'ref'                    => 'missing-branch',
+				'expected_branch'        => null,
+				'probe_response'         => array(
+					'response' => array( 'code' => 429 ),
+					'body'     => $error_body,
+					'headers'  => array(
+						'Retry-After'       => '300',
+						'X-RateLimit-Reset' => '1765856000',
+					),
+				),
+				'expected_code'          => 429,
+				'expected_reason'        => 'rate_limited',
+				'expected_http_status'   => 429,
+				'expected_retry_after'   => 300,
+				'expected_reset_at'      => 1765856000,
+				'expected_request_count' => 3,
+			),
+			'504 gateway timeout'                  => array(
+				'ref'                    => 'missing-branch',
+				'expected_branch'        => null,
+				'probe_response'         => array(
+					'response' => array( 'code' => 504 ),
+					'body'     => $error_body,
+					'headers'  => array(),
+				),
+				'expected_code'          => 504,
+				'expected_reason'        => 'http_5xx',
+				'expected_http_status'   => 504,
+				'expected_retry_after'   => null,
+				'expected_reset_at'      => null,
+				'expected_request_count' => 3,
+			),
+			'blocked by site'                      => array(
+				'ref'                    => 'missing-branch',
+				'expected_branch'        => null,
+				'probe_response'         => new BitbucketCredentialValidationTransportError( 'http_request_not_executed' ),
+				'expected_code'          => 504,
+				'expected_reason'        => 'blocked_by_site',
+				'expected_http_status'   => null,
+				'expected_retry_after'   => null,
+				'expected_reset_at'      => null,
+				'expected_request_count' => 3,
+			),
 		);
+	}
+
+	#[DataProvider( 'missing_branch_probe_cases' )]
+	public function test_missing_branch_probe_classifies_repository_outcomes(
+		string $ref,
+		?string $expected_branch,
+		mixed $probe_response,
+		int $expected_code,
+		?string $expected_reason,
+		?int $expected_http_status,
+		?int $expected_retry_after,
+		?int $expected_reset_at,
+		int $expected_request_count
+	): void {
+		$responses = null === $expected_branch
+			? array( $this->response( 404, $this->error_body() ), $this->response( 404, $this->error_body() ), $probe_response )
+			: array( $this->response( 404, $this->error_body() ), $probe_response );
+		$this->queue( $responses );
 
 		try {
-			$this->preparer()->prepare_archive( $this->request( 'missing-branch', false ) );
-			self::fail( 'Expected missing branch on readable repository to throw ProviderRequestFailed.' );
-		} catch ( ProviderRequestFailed $exception ) {
-			self::assertSame( 404, $exception->getCode() );
-			self::assertSame( 'ref_not_found', $exception->failure->reason );
-			self::assertSame( 404, $exception->failure->http_status );
+			$this->preparer()->prepare_archive( $this->request( $ref, false, null, 'acme/example', $expected_branch ) );
+			self::fail( 'Expected missing branch probe to fail.' );
+		} catch ( RuntimeException $exception ) {
+			self::assertSame( $expected_code, $exception->getCode() );
 			self::assertStringNotContainsString( 'tag', strtolower( $exception->getMessage() ) );
 			$this->assert_safe_failure( $exception );
+
+			if ( null !== $expected_reason ) {
+				self::assertInstanceOf( ProviderRequestFailed::class, $exception );
+				$carried = ProviderFailure::carried( $exception );
+				self::assertNotNull( $carried );
+				self::assertSame( $expected_reason, $carried->reason );
+				self::assertSame( $expected_http_status, $carried->http_status );
+				self::assertSame( $expected_retry_after, $carried->retry_after );
+				self::assertSame( $expected_reset_at, $carried->reset_at );
+			} else {
+				self::assertNotInstanceOf( ProviderRequestFailed::class, $exception );
+			}
 		}
 
 		$requests = $this->requests();
-		self::assertCount( 3, $requests );
-		self::assertStringContainsString( '/refs/branches/missing-branch?', $requests[0]['url'] );
-		self::assertStringContainsString( '/refs/tags/missing-branch?', $requests[1]['url'] );
+		self::assertCount( $expected_request_count, $requests );
+		self::assertStringContainsString( '/refs/branches/', $requests[0]['url'] );
+		if ( 3 === $expected_request_count ) {
+			self::assertStringContainsString( '/refs/tags/', $requests[1]['url'] );
+		}
 		self::assertSame(
 			'https://api.bitbucket.org/2.0/repositories/acme/example?fields=uuid%2Cfull_name',
-			$requests[2]['url']
+			$requests[ $expected_request_count - 1 ]['url']
 		);
 		$this->assert_no_archive_hooks();
-
-		// Unreadable or missing repository: branch 404 + tag 404 + repository probe 404 -> repository_not_found_or_no_access.
-		$this->reset_harness();
-		$this->queue(
-			array(
-				$this->response( 404, $this->error_body() ),
-				$this->response( 404, $this->error_body() ),
-				$this->response( 404, $this->error_body() ),
-			)
-		);
-
-		try {
-			$this->preparer()->prepare_archive( $this->request( 'missing-branch', false ) );
-			self::fail( 'Expected missing branch on unreadable repository to throw ProviderRequestFailed.' );
-		} catch ( ProviderRequestFailed $exception ) {
-			self::assertSame( 404, $exception->getCode() );
-			self::assertSame( 'repository_not_found_or_no_access', $exception->failure->reason );
-			self::assertSame( 404, $exception->failure->http_status );
-			self::assertStringNotContainsString( 'tag', strtolower( $exception->getMessage() ) );
-			$this->assert_safe_failure( $exception );
-		}
-
-		// Mismatched repository identity on probe never claims ref_not_found.
-		$this->reset_harness();
-		$this->queue(
-			array(
-				$this->response( 404, $this->error_body() ),
-				$this->response( 404, $this->error_body() ),
-				$this->response(
-					200,
-					$this->json(
-						array(
-							'uuid'      => '{other-uuid}',
-							'full_name' => 'acme/example',
-						)
-					)
-				),
-			)
-		);
-
-		try {
-			$this->preparer()->prepare_archive( $this->request( 'missing-branch', false ) );
-			self::fail( 'Expected mismatched probe identity to fail as repository_not_found_or_no_access.' );
-		} catch ( ProviderRequestFailed $exception ) {
-			self::assertSame( 404, $exception->getCode() );
-			self::assertSame( 'repository_not_found_or_no_access', $exception->failure->reason );
-		}
-
-		// Webhook expected_branch 404 probes directly without tag fallback.
-		$this->reset_harness();
-		$this->queue(
-			array(
-				$this->response( 404, $this->error_body() ),
-				$this->response(
-					200,
-					$this->json(
-						array(
-							'uuid'      => self::REPOSITORY_UUID,
-							'full_name' => 'acme/example',
-						)
-					)
-				),
-			)
-		);
-
-		try {
-			$this->preparer()->prepare_archive( $this->request( self::COMMIT, false, null, 'acme/example', 'deleted-branch' ) );
-			self::fail( 'Expected missing webhook branch on readable repository to throw ref_not_found.' );
-		} catch ( ProviderRequestFailed $exception ) {
-			self::assertSame( 404, $exception->getCode() );
-			self::assertSame( 'ref_not_found', $exception->failure->reason );
-		}
-
-		self::assertCount( 2, $this->requests() );
-		self::assertStringContainsString( '/refs/branches/deleted-branch?', $this->requests()[0]['url'] );
-		self::assertSame(
-			'https://api.bitbucket.org/2.0/repositories/acme/example?fields=uuid%2Cfull_name',
-			$this->requests()[1]['url']
-		);
-
-		// Tag fallback or probe 429 carries typed rate-limit headers without swallowing them.
-		$this->reset_harness();
-		$this->queue(
-			array(
-				$this->response( 404, $this->error_body() ),
-				$this->response( 404, $this->error_body() ),
-				$this->response(
-					429,
-					$this->error_body(),
-					array(
-						'Retry-After'       => '300',
-						'X-RateLimit-Reset' => '1765856000',
-					)
-				),
-			)
-		);
-
-		try {
-			$this->preparer()->prepare_archive( $this->request( 'missing-branch', false ) );
-			self::fail( 'Expected rate-limited repository probe to throw ProviderRequestFailed.' );
-		} catch ( ProviderRequestFailed $exception ) {
-			$carried = ProviderFailure::carried( $exception );
-			self::assertNotNull( $carried );
-			self::assertSame( 429, $exception->getCode() );
-			self::assertSame( 'rate_limited', $carried->reason );
-			self::assertSame( 300, $carried->retry_after );
-			self::assertSame( 1765856000, $carried->reset_at );
-			$this->assert_safe_failure( $exception );
-		}
 	}
 
 	public function test_rate_limited_archive_resolution_carries_typed_retry_headers(): void {

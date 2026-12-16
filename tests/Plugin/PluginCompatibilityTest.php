@@ -206,14 +206,14 @@ final class PluginCompatibilityTest extends TestCase {
 		);
 	}
 
-	public function test_mixed_api_mismatch_names_both_failed_gates_with_actionable_links(): void {
+	public function test_mixed_api_mismatch_uses_generic_fallback_with_actionable_links(): void {
 		$result = $this->run_fixture( 'provider-seventeen-addon-seventeen' );
 
 		self::assertFalse( $result['registered'] );
 		self::assertSame( 0, $result['implementation_load_attempts'] );
 		self::assertIsString( $result['compatibility_notice'] );
 		self::assertStringContainsString(
-			'RAN Booster Bitbucket Cloud is not compatible with this version of RAN Booster (requires Provider API 16, RAN Booster provides 17; requires Add-on API 18, RAN Booster provides 17).',
+			'RAN Booster Bitbucket Cloud is not compatible with this version of RAN Booster (requires Provider API 16 and Add-on API 18).',
 			$result['compatibility_notice']
 		);
 		self::assertStringContainsString(

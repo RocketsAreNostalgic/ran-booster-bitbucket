@@ -150,6 +150,14 @@ function wp_remote_retrieve_body( array $response ): string {
 	return (string) $response['body'];
 }
 
+/** @param array{response: array{code: int}, body: string} $response Controlled fixture HTTP response. */
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound -- This fixture exercises the exact foreign WordPress/Core contract name.
+function wp_remote_retrieve_header( array $response, string $header ): string {
+	unset( $response, $header );
+
+	return '';
+}
+
 $GLOBALS['ran_booster_bitbucket_fixture_mode']         = $fixture_mode;
 $GLOBALS['ran_booster_bitbucket_fixture_remote_calls'] = 0;
 

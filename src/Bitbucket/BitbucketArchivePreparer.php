@@ -347,7 +347,7 @@ final readonly class BitbucketArchivePreparer {
 			}
 
 			if ( BitbucketApiException::BLOCKED_BY_SITE === $exception->get_reason() ) {
-				throw new RuntimeException( 'This site blocked the Bitbucket API request.', 502 );
+				throw new ProviderRequestFailed( new ProviderFailure( 'blocked_by_site' ) );
 			}
 
 			if ( BitbucketApiException::TRANSPORT_ERROR === $exception->get_reason() ) {
@@ -357,7 +357,10 @@ final readonly class BitbucketArchivePreparer {
 			$this->throw_invalid_response( $kind );
 		}
 
-		$this->assert_successful_response( $response, $kind );
+		$failure = $response->to_provider_failure();
+		if ( null !== $failure ) {
+			throw new ProviderRequestFailed( $failure );
+		}
 
 		$data = json_decode( $response->get_body(), true, 512, JSON_BIGINT_AS_STRING );
 
@@ -368,53 +371,6 @@ final readonly class BitbucketArchivePreparer {
 		return $data;
 	}
 
-	private function assert_successful_response( BitbucketApiResponse $response, string $kind ): void {
-		$status = $response->get_status();
-
-		if ( 400 === $status ) {
-			throw new ProviderRequestFailed( new ProviderFailure( 'http_4xx_other', 400 ) );
-		}
-
-		if ( 401 === $status ) {
-			throw new ProviderRequestFailed( new ProviderFailure( 'credential_rejected', 401 ) );
-		}
-
-		if ( 403 === $status ) {
-			throw new ProviderRequestFailed( new ProviderFailure( 'permission_denied', 403 ) );
-		}
-
-		if ( 404 === $status ) {
-			throw new ProviderRequestFailed( new ProviderFailure( 'repository_not_found_or_no_access', 404 ) );
-		}
-
-		if ( 410 === $status ) {
-			throw new ProviderRequestFailed( new ProviderFailure( 'ref_not_found', 410 ) );
-		}
-
-		if ( 429 === $status ) {
-			throw new ProviderRequestFailed(
-				new ProviderFailure(
-					'rate_limited',
-					429,
-					$response->get_retry_after(),
-					$response->get_rate_limit_reset_at()
-				)
-			);
-		}
-
-		if ( 504 === $status ) {
-			throw new RuntimeException( 'Bitbucket could not resolve the requested revision.', 504 );
-		}
-
-		if ( in_array( $status, array( 502, 503 ), true ) ) {
-			throw new RuntimeException( 'Bitbucket could not resolve the requested revision.', 502 );
-		}
-
-		if ( $status < 200 || $status >= 300 ) {
-			throw new RuntimeException( 'Bitbucket could not resolve the repository ' . $kind . '.', 502 );
-		}
-	}
-
 	private function fail_missing_branch(
 		string $workspace,
 		string $repository_slug,
@@ -422,26 +378,6 @@ final readonly class BitbucketArchivePreparer {
 		?string $provider_repository_id,
 		#[SensitiveParameter] ?BitbucketCredential $credential
 	): never {
-		$reason = $this->repository_readable(
-			$workspace,
-			$repository_slug,
-			$full_name,
-			$provider_repository_id,
-			$credential
-		)
-			? 'ref_not_found'
-			: 'repository_not_found_or_no_access';
-
-		throw new ProviderRequestFailed( new ProviderFailure( $reason, 404 ) );
-	}
-
-	private function repository_readable(
-		string $workspace,
-		string $repository_slug,
-		string $full_name,
-		?string $provider_repository_id,
-		#[SensitiveParameter] ?BitbucketCredential $credential
-	): bool {
 		$url = self::API_BASE
 			. rawurlencode( $workspace )
 			. '/'
@@ -449,70 +385,10 @@ final readonly class BitbucketArchivePreparer {
 			. '?'
 			. http_build_query( array( 'fields' => self::REPOSITORY_PROBE_FIELDS ), '', '&', PHP_QUERY_RFC3986 );
 
-		try {
-			$response = $this->api->get( $url, $credential );
-		} catch ( BitbucketApiException $exception ) {
-			if ( BitbucketApiException::BLOCKED_BY_SITE === $exception->get_reason() ) {
-				throw new ProviderRequestFailed( new ProviderFailure( 'blocked_by_site' ) );
-			}
+		$data = $this->request_json( $url, $credential, 'repository' );
+		$this->assert_repository_identity( $data, $full_name, $provider_repository_id, 'repository' );
 
-			if ( BitbucketApiException::TRANSPORT_ERROR === $exception->get_reason() ) {
-				throw new ProviderRequestFailed( new ProviderFailure( 'transport_other' ) );
-			}
-
-			return false;
-		}
-
-		$status = $response->get_status();
-
-		if ( 401 === $status ) {
-			throw new ProviderRequestFailed( new ProviderFailure( 'credential_rejected', 401 ) );
-		}
-
-		if ( 403 === $status ) {
-			throw new ProviderRequestFailed( new ProviderFailure( 'permission_denied', 403 ) );
-		}
-
-		if ( 429 === $status ) {
-			throw new ProviderRequestFailed(
-				new ProviderFailure(
-					'rate_limited',
-					429,
-					$response->get_retry_after(),
-					$response->get_rate_limit_reset_at()
-				)
-			);
-		}
-
-		if ( $status >= 500 && $status <= 599 ) {
-			throw new ProviderRequestFailed( new ProviderFailure( 'http_5xx', $status ) );
-		}
-
-		if ( $status < 200 || $status >= 300 ) {
-			return false;
-		}
-
-		$data = json_decode( $response->get_body(), true, 512, JSON_BIGINT_AS_STRING );
-		if ( ! is_array( $data ) ) {
-			return false;
-		}
-
-		$returned_full_name = $data['full_name'] ?? null;
-		$returned_uuid      = $data['uuid'] ?? null;
-
-		if ( ! is_string( $returned_full_name )
-			|| 0 !== strcasecmp( $full_name, $returned_full_name )
-		) {
-			return false;
-		}
-
-		if ( null !== $provider_repository_id
-			&& ( ! is_string( $returned_uuid ) || ! hash_equals( $provider_repository_id, $returned_uuid ) )
-		) {
-			return false;
-		}
-
-		return true;
+		throw new ProviderRequestFailed( new ProviderFailure( 'ref_not_found', 404 ) );
 	}
 
 	private function assert_repository_identity(
@@ -526,10 +402,18 @@ final readonly class BitbucketArchivePreparer {
 
 		if ( ! is_string( $returned_full_name )
 			|| 0 !== strcasecmp( $full_name, $returned_full_name )
-			|| ( null !== $provider_repository_id
-				&& ( ! is_string( $returned_uuid ) || ! hash_equals( $provider_repository_id, $returned_uuid ) ) )
 		) {
 			$this->throw_invalid_response( $kind );
+		}
+
+		if ( null !== $provider_repository_id ) {
+			if ( ! is_string( $returned_uuid ) || '' === trim( $returned_uuid ) ) {
+				$this->throw_invalid_response( $kind );
+			}
+
+			if ( ! hash_equals( $provider_repository_id, $returned_uuid ) ) {
+				throw new ProviderRequestFailed( new ProviderFailure( 'repository_identity_changed' ) );
+			}
 		}
 	}
 

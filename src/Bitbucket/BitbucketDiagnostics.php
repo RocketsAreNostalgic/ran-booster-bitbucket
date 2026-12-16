@@ -148,7 +148,8 @@ final readonly class BitbucketDiagnostics implements ProviderDiagnostics {
 				ProviderDiagnosticResult::FAILED,
 				'bb.repository.credential_rejected',
 				'Bitbucket rejected the selected credential.',
-				'Check the workspace, account email, API token, and expiry.'
+				'Check the workspace, account email, API token, and expiry.',
+				$exception
 			);
 		}
 
@@ -157,7 +158,8 @@ final readonly class BitbucketDiagnostics implements ProviderDiagnostics {
 				ProviderDiagnosticResult::FAILED,
 				'bb.repository.denied',
 				'Bitbucket denied access to the selected repository.',
-				'Check the API token scope and workspace access.'
+				'Check the API token scope and workspace access.',
+				$exception
 			);
 		}
 
@@ -166,7 +168,8 @@ final readonly class BitbucketDiagnostics implements ProviderDiagnostics {
 				ProviderDiagnosticResult::FAILED,
 				'bb.repository.not_found',
 				'Bitbucket could not find the selected repository with this credential.',
-				'Check the repository name, workspace, and credential access.'
+				'Check the repository name, workspace, and credential access.',
+				$exception
 			);
 		}
 
@@ -175,7 +178,8 @@ final readonly class BitbucketDiagnostics implements ProviderDiagnostics {
 				ProviderDiagnosticResult::WARNING,
 				'bb.repository.rate_limited',
 				'Bitbucket rate-limited the repository check.',
-				'Try the check again after the rate limit resets.'
+				'Try the check again after the rate limit resets.',
+				$exception
 			);
 		}
 
