@@ -83,8 +83,8 @@ substitutes for the immutable released archive and installed proof described in
 Do not import Core-owned test fixtures into this repository. The add-on owns its
 PHP tools in its local `vendor/`, but never packages a vendor tree or Core code
 in the release artifact. PHPStan is a blocking, Bitbucket-only host gate; read
-the rules in [CONTRIBUTING.md](CONTRIBUTING.md) before raising its
-level, adding suppressions or adopting it elsewhere.
+the rules in [CONTRIBUTING.md](CONTRIBUTING.md) before adding an exception. Raising
+its level or adopting it elsewhere needs the owner's decision.
 
 ## Releases and support
 

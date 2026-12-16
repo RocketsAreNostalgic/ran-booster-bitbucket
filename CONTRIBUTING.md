@@ -70,6 +70,8 @@ That runs the tests and PHPStan (which checks PHP types), and repeats the first
 checks. `RAN_BOOSTER_CORE_TEST_MODE` is for trying an unreleased Booster, so clear it
 or you'll test against the wrong one.
 
+`composer check:host` doesn't pass on a Mac yet. Run it on Linux, or leave it to CI.
+
 Passing here doesn't prove the add-on works on a site. We test that separately with
 the published Booster ZIP before each release. See [Releasing](RELEASE.md).
 
@@ -106,7 +108,7 @@ These rules are the same in every RAN Booster package:
 - **Secrets.** Never commit passwords, tokens, private site or repository names, logs,
   `vendor/`, or release ZIPs. Treat anything pushed to GitHub as public for good.
 
-One difference here: seven scripts and test files that run outside WordPress may turn off
+One difference here: seven command-line scripts and test files may turn off
 the variable prefix rule for the whole file. `scripts/check-product-php-coverage.php`
 lists them, and rejects any others.
 
@@ -119,9 +121,8 @@ Use **Squash and merge** by default. Use a merge commit only when the separate
 commits are worth keeping. Rebase merging is turned off.
 
 The exception is a release pull request, the kind titled `chore(main): release …`.
-Choose **Create a merge commit** for those, because that's the only way we've
-checked that a release publishes correctly. GitHub won't stop you choosing the
-wrong one.
+Choose **Create a merge commit** for those, because that's the method we've qualified.
+GitHub won't stop you choosing the other one.
 
 Write the title as a [Conventional Commit](https://www.conventionalcommits.org/),
 such as `fix(webhooks): accept an empty push`. When you squash, the title becomes the commit message, and
