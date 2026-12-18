@@ -93,7 +93,7 @@ final readonly class BitbucketApiClient {
 	}
 
 	public function get(
-		string $url,
+		#[SensitiveParameter] string $url,
 		#[SensitiveParameter] ?BitbucketCredential $credential = null,
 		float|int $timeout = 15,
 		int $response_size = 262144
@@ -180,7 +180,7 @@ final readonly class BitbucketApiClient {
 		)?->reset_at;
 	}
 
-	private function assert_allowed_url( string $url ): void {
+	private function assert_allowed_url( #[SensitiveParameter] string $url ): void {
 		if ( '' === $url
 			|| 1 === preg_match( '/[\x00-\x20\x7F]/', $url )
 			|| str_contains( $url, '#' )

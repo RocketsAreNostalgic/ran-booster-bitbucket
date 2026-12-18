@@ -8,6 +8,9 @@ use LogicException;
 use SensitiveParameter;
 use SensitiveParameterValue;
 
+/**
+ * Redacted Bitbucket Cloud workspace, Atlassian account email, and API token credential value object.
+ */
 final readonly class BitbucketCredential {
 
 	private function __construct(

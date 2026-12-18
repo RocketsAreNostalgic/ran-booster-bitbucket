@@ -184,7 +184,7 @@ $transport = static function ( mixed $response, array $arguments, string $url ) 
 	$expected_url = 'https://api.bitbucket.org/2.0/repositories/rocketsarenostalgic/ran-booster-fixture-public-plugin?fields=uuid%2Cfull_name%2Cis_private%2Cmainbranch.name';
 	if ( $url !== $expected_url
 		|| 0 !== ( $arguments['redirection'] ?? null )
-		|| 262144 !== ( $arguments['limit_response_size'] ?? null )
+		|| 262145 !== ( $arguments['limit_response_size'] ?? null )
 		|| true !== ( $arguments['reject_unsafe_urls'] ?? null )
 		|| 'application/json' !== ( $arguments['headers']['Accept'] ?? null )
 		|| 'RAN-Booster' !== ( $arguments['headers']['User-Agent'] ?? null )

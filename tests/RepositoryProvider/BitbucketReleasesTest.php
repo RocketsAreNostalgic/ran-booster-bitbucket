@@ -45,6 +45,8 @@ final class BitbucketReleasesTest extends TestCase {
 		self::assertStringNotContainsString( '?', $releases->release_details_url( $repository, 'v1.2.3' ) );
 		self::assertSame( '', $releases->expected_update_uri( new RepositoryReference( 'invalid', null, false, null ) ) );
 		self::assertSame( '', $releases->release_details_url( $repository, "v1.0.0\n" ) );
+		self::assertSame( '', $releases->release_details_url( $repository, '../../other-workspace/repo' ) );
+		self::assertSame( '', $releases->release_details_url( $repository, 'v1.0.0/' ) );
 	}
 
 	public function test_list_releases_matches_versioned_slug_downloads_normalizes_timestamps_and_emits_asset_binding(): void {
@@ -495,6 +497,82 @@ final class BitbucketReleasesTest extends TestCase {
 		} catch ( ProviderRequestFailed $exception ) {
 			self::assertSame( 'response_invalid', $exception->failure->reason );
 		}
+
+		// Off-origin next cursor with matching path also fails closed as response_invalid (not transport_other).
+		$this->queue(
+			array(
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(),
+							'next'   => 'https://evil.test/2.0/repositories/acme/my-plugin/downloads?page=2',
+						)
+					)
+				),
+			)
+		);
+		try {
+			$this->releases()->list_releases( $repository );
+			self::fail( 'Expected off-origin next cursor to fail closed.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'response_invalid', $exception->failure->reason );
+		}
+	}
+
+	public function test_two_part_wordpress_tags_normalize_and_reject_uppercase_v_prefix(): void {
+		$repository = new RepositoryReference( 'acme/my-plugin', self::REPOSITORY_UUID, false, null );
+		$this->queue(
+			array(
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(
+								array(
+									'name'       => 'my-plugin-1.2.zip',
+									'size'       => 1234,
+									'created_on' => '2026-04-12T10:00:00Z',
+								),
+								array(
+									'name'       => 'my-plugin-1.3.0.zip',
+									'size'       => 2345,
+									'created_on' => '2026-04-13T10:00:00Z',
+								),
+							),
+						)
+					)
+				),
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(
+								array( 'name' => 'v1.2' ),
+								array( 'name' => 'V1.3.0' ),
+							),
+						)
+					)
+				),
+			)
+		);
+
+		$result = $this->releases()->list_releases( $repository, array(), true );
+
+		self::assertCount( 1, $result['candidates'] );
+		self::assertSame( 'v1.2', $result['candidates'][0]['tag'] );
+		self::assertSame( '1.2.0', $result['candidates'][0]['version'] ?? null );
+		self::assertSame( 'my-plugin-1.2.zip@1234:2026-04-12T10:00:00Z', $result['candidates'][0]['artifact_identity'] ?? null );
+
+		// Uppercase V tag is rejected fail-closed by resolve_release without HTTP calls.
+		$this->queue( array() );
+		try {
+			$this->releases()->resolve_release( $repository, 'V1.3.0' );
+			self::fail( 'Expected uppercase V tag to be rejected as release_invalid.' );
+		} catch ( RepositoryReleaseRejected $exception ) {
+			self::assertSame( 'release_invalid', $exception->primary_reason() );
+		}
+		self::assertSame( array(), $this->requests() );
 	}
 
 	private function releases( ?BitbucketRepositoryBrowserSecretsStub $secrets = null ): BitbucketReleases {

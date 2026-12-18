@@ -16,15 +16,15 @@ Bitbucket Cloud provider and operational guide for the coordinated RAN Booster A
 
 This add-on restores the familiar Bitbucket Cloud tab in a compatible RAN
 Booster installation. It supports public and private repository discovery,
-API-token credential validation, archive preparation, webhook handling and
-diagnostics. Its add-on-owned Documentation guide covers API-token permissions,
-package connection, manual webhook setup, Transporter recovery, deactivation
-and support.
+API-token credential validation, archive preparation, published releases over
+Bitbucket Downloads and Tags, webhook handling and diagnostics. Its add-on-owned
+Documentation guide covers API-token permissions, package connection, manual
+webhook setup, Transporter recovery, deactivation and support.
 
 This free official add-on is distributed as a verified GitHub release artifact,
 not through WordPress.org. It also serves as the production-shaped reference for
 maintained provider extensions. It performs no provider registration or remote calls when RAN
-Booster Provider API 16 or Add-on API 18 is absent or incompatible. The optional
+Booster Provider API 17 or Add-on API 18 is absent or incompatible. The optional
 webhook lifecycle management capability is not yet implemented; use the
 included manual Bitbucket webhook guidance.
 

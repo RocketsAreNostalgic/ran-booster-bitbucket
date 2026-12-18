@@ -1426,6 +1426,58 @@ final class BitbucketArchivePreparerTest extends TestCase {
 		);
 	}
 
+	public function test_selected_commit_requires_repository_uuid_and_probes_missing_commit(): void {
+		$preparer = $this->preparer( $this->secrets() );
+
+		$missing_uuid_rejected = false;
+		try {
+			$preparer->prepare_archive(
+				new ArchiveRequest(
+					new RepositoryReference( 'acme/example', null, false, null ),
+					self::COMMIT,
+					null,
+					null,
+					self::COMMIT
+				)
+			);
+		} catch ( RuntimeException $exception ) {
+			$missing_uuid_rejected = 400 === $exception->getCode();
+		}
+		self::assertTrue( $missing_uuid_rejected );
+		self::assertSame( array(), $this->requests() );
+
+		// 404 on selected commit probes repository identity and emits ref_not_found when repository exists.
+		$this->queue(
+			array(
+				$this->response( 404, $this->error_body() ),
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'full_name' => 'acme/example',
+							'uuid'      => self::REPOSITORY_UUID,
+						)
+					)
+				),
+			)
+		);
+		try {
+			$preparer->prepare_archive(
+				new ArchiveRequest(
+					new RepositoryReference( 'acme/example', self::REPOSITORY_UUID, false, null ),
+					self::COMMIT,
+					null,
+					null,
+					self::COMMIT
+				)
+			);
+			self::fail( 'Expected missing selected commit to fail with ref_not_found.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'ref_not_found', $exception->failure->reason );
+			self::assertSame( 404, $exception->failure->http_status );
+		}
+	}
+
 	private function reset_harness(): void {
 		\RAN\RepositoryProvider\authenticated_archive_hooks_reset();
 		$this->queue( array() );

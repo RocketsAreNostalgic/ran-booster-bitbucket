@@ -37,7 +37,6 @@ final readonly class BitbucketCredentialPolicy implements ProviderCredentialPoli
 					|| false === filter_var( $email, FILTER_VALIDATE_EMAIL )
 					|| str_contains( $email, ':' )
 				) {
-					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Fixed administrator-safe closed reason and copy verified by InvalidCredentialInput.
 					throw new InvalidCredentialInput(
 						InvalidCredentialInput::INVALID_CONFIGURATION,
 						'Bitbucket credentials require a valid workspace and account email.'
@@ -89,10 +88,8 @@ final readonly class BitbucketCredentialPolicy implements ProviderCredentialPoli
 			return $this->policy->normalize_credential( $metadata, $secret );
 		} catch ( InvalidCredentialInput $exception ) {
 			// Re-throw at this redacted boundary so Core frames carrying raw metadata cannot leak email addresses in traces.
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Fixed administrator-safe closed reason and copy verified by InvalidCredentialInput.
 			throw new InvalidCredentialInput( $exception->reason, $exception->getMessage() );
 		} catch ( RuntimeException $exception ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Fixed internal validation message from StandardCredentialPolicy; never rendered unescaped.
 			throw new RuntimeException( $exception->getMessage(), (int) $exception->getCode() );
 		}
 	}
@@ -102,13 +99,12 @@ final readonly class BitbucketCredentialPolicy implements ProviderCredentialPoli
 	}
 
 	public function credential_from_constants( #[SensitiveParameter] array $constants ): ?array {
-		if ( ! array_key_exists( self::TOKEN_CONSTANT, $constants ) ) {
+		$value = $constants[ self::TOKEN_CONSTANT ] ?? null;
+		if ( null === $value ) {
 			return null;
 		}
 
-		$value = $constants[ self::TOKEN_CONSTANT ];
 		if ( ! is_array( $value ) || array() === $value || array_is_list( $value ) ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Fixed administrator-safe closed reason and copy verified by InvalidCredentialInput.
 			throw new InvalidCredentialInput(
 				InvalidCredentialInput::INVALID_CONFIGURATION,
 				'RAN_BOOSTER_BB_TOKEN must be an associative array containing workspace, email, and token.'
@@ -116,7 +112,6 @@ final readonly class BitbucketCredentialPolicy implements ProviderCredentialPoli
 		}
 
 		if ( array() !== array_diff( array_keys( $value ), self::ALLOWED_CONSTANT_KEYS ) ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Fixed administrator-safe closed reason and copy verified by InvalidCredentialInput.
 			throw new InvalidCredentialInput(
 				InvalidCredentialInput::INVALID_CONFIGURATION,
 				'RAN_BOOSTER_BB_TOKEN contains unsupported fields.'

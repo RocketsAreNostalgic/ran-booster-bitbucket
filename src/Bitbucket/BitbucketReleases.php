@@ -63,7 +63,10 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 
 	public function release_details_url( RepositoryReference $repository, string $tag ): string {
 		$update_uri = $this->expected_update_uri( $repository );
-		if ( '' === $update_uri || 1 !== preg_match( '/\A[^\x00-\x20\x7F]{1,100}\z/D', $tag ) ) {
+		if ( '' === $update_uri
+			|| 1 !== preg_match( '/\A[^\x00-\x20\x7F]{1,100}\z/D', $tag )
+			|| ! GitReferenceSyntax::is_valid_named_reference( $tag )
+		) {
 			return '';
 		}
 
@@ -193,7 +196,6 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 		$tag_response = $this->request_raw( $tag_url, $credential, $rate_limit );
 		if ( 404 === $tag_response->get_status() ) {
 			$this->probe_repository_identity( $workspace, $repo_slug, $full_name, $expected_repo_id, $credential, $rate_limit );
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Typed closed ProviderFailure carrier; never rendered directly.
 			throw new ProviderRequestFailed( new ProviderFailure( 'ref_not_found', 404 ) );
 		}
 
@@ -387,7 +389,6 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 
 		for ( $page = 1; $page <= self::MAX_PAGES; ++$page ) {
 			if ( isset( $seen_urls[ $url ] ) ) {
-				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Typed closed ProviderFailure carrier; never rendered directly.
 				throw new ProviderRequestFailed( new ProviderFailure( 'response_invalid' ) );
 			}
 			if ( 1 < $page ) {
@@ -400,19 +401,16 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 
 			// Bitbucket Free workspaces return HTTP 402 with text/html on /downloads; never JSON-decode 402.
 			if ( $map_402_plan_limit && 402 === $response->get_status() ) {
-				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Typed closed ProviderFailure carrier; never rendered directly.
 				throw new ProviderRequestFailed( new ProviderFailure( 'plan_feature_unavailable', 402 ) );
 			}
 
 			$response_bytes += strlen( $response->get_body() );
 			if ( $response_bytes > self::LIST_BYTES_LIMIT ) {
-				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Typed closed ProviderFailure carrier; never rendered directly.
 				throw new ProviderRequestFailed( new ProviderFailure( 'response_too_large' ) );
 			}
 
 			$data = $this->decode_success_json( $response );
 			if ( ! isset( $data['values'] ) || ! is_array( $data['values'] ) || ! array_is_list( $data['values'] ) ) {
-				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Typed closed ProviderFailure carrier; never rendered directly.
 				throw new ProviderRequestFailed( new ProviderFailure( 'response_invalid' ) );
 			}
 
@@ -424,7 +422,6 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 				break;
 			}
 			if ( ! is_string( $data['next'] ) || '' === $data['next'] ) {
-				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Typed closed ProviderFailure carrier; never rendered directly.
 				throw new ProviderRequestFailed( new ProviderFailure( 'response_invalid' ) );
 			}
 			if ( self::MAX_PAGES === $page ) {
@@ -498,12 +495,10 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 			|| ! is_string( $returned_uuid )
 			|| '' === trim( $returned_uuid )
 		) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Typed closed ProviderFailure carrier; never rendered directly.
 			throw new ProviderRequestFailed( new ProviderFailure( 'response_invalid' ) );
 		}
 
 		if ( ! hash_equals( $expected_repo_id, $returned_uuid ) ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Typed closed ProviderFailure carrier; never rendered directly.
 			throw new ProviderRequestFailed( new ProviderFailure( 'repository_identity_changed' ) );
 		}
 	}
@@ -513,10 +508,12 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 	 * @return list<array{name: string, size: int, created_on: string}>
 	 */
 	private function matching_downloads( string $repo_slug, string $tag, string $version, array $downloads ): array {
+		$stripped_tag   = str_starts_with( $tag, 'v' ) ? substr( $tag, 1 ) : $tag;
 		$expected_names = array_unique(
 			array(
 				$repo_slug . '-' . $version . '.zip',
 				$repo_slug . '-' . $tag . '.zip',
+				$repo_slug . '-' . $stripped_tag . '.zip',
 			)
 		);
 		$matches        = array();
@@ -555,10 +552,9 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 		} catch ( BitbucketApiException $exception ) {
 			$reason = match ( $exception->get_reason() ) {
 				BitbucketApiException::BLOCKED_BY_SITE => 'blocked_by_site',
-				BitbucketApiException::INVALID_RESPONSE => 'response_invalid',
+				BitbucketApiException::INVALID_RESPONSE, BitbucketApiException::INVALID_URL => 'response_invalid',
 				default => 'transport_other',
 			};
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Typed closed ProviderFailure carrier; never rendered directly.
 			throw new ProviderRequestFailed( new ProviderFailure( $reason ) );
 		}
 
@@ -576,13 +572,11 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 	private function decode_success_json( BitbucketApiResponse $response ): array {
 		$failure = $response->to_provider_failure();
 		if ( null !== $failure ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Typed closed ProviderFailure carrier; never rendered directly.
 			throw new ProviderRequestFailed( $failure );
 		}
 
 		$decoded = json_decode( $response->get_body(), true, 512, JSON_BIGINT_AS_STRING );
 		if ( ! is_array( $decoded ) || array_is_list( $decoded ) ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Typed closed ProviderFailure carrier; never rendered directly.
 			throw new ProviderRequestFailed( new ProviderFailure( 'response_invalid' ) );
 		}
 
@@ -596,7 +590,6 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 				return null;
 			}
 
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Typed closed ProviderFailure carrier; never rendered directly.
 			throw new ProviderRequestFailed( new ProviderFailure( 'credential_missing' ) );
 		}
 
@@ -604,12 +597,10 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 			$credential = $this->credentials->load( $credential_id );
 		} catch ( BitbucketCredentialException $exception ) {
 			$reason = $exception->is_store_unavailable() ? 'credential_store_unavailable' : 'credential_missing';
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Typed closed ProviderFailure carrier; never rendered directly.
 			throw new ProviderRequestFailed( new ProviderFailure( $reason ) );
 		}
 
 		if ( $repository->private && 0 !== strcasecmp( $workspace, $credential->get_workspace() ) ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Typed closed ProviderFailure carrier; never rendered directly.
 			throw new ProviderRequestFailed( new ProviderFailure( 'permission_denied' ) );
 		}
 
@@ -627,7 +618,6 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 	private function assert_collection_url( string $url, string $expected_path ): void {
 		$parts = wp_parse_url( $url );
 		if ( ! is_array( $parts ) || ( $parts['path'] ?? null ) !== $expected_path ) {
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Typed closed ProviderFailure carrier; never rendered directly.
 			throw new ProviderRequestFailed( new ProviderFailure( 'response_invalid' ) );
 		}
 	}
@@ -658,12 +648,20 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 
 	private static function version_from_tag( string $tag ): ?string {
 		$trimmed = trim( $tag );
-		if ( '' === $trimmed || $trimmed !== $tag || str_contains( $trimmed, '+' ) ) {
+		if ( '' === $trimmed || $trimmed !== $tag || strlen( $tag ) > 101 || str_contains( $trimmed, '+' ) ) {
 			return null;
 		}
-		$candidate = str_starts_with( $trimmed, 'v' ) || str_starts_with( $trimmed, 'V' )
+		$candidate = str_starts_with( $trimmed, 'v' )
 			? substr( $trimmed, 1 )
 			: $trimmed;
+		if ( strlen( $candidate ) > 100 ) {
+			return null;
+		}
+		if ( 1 === preg_match( '/\A(0|[1-9]\d*)\.(0|[1-9]\d*)\z/D', $candidate, $matches ) ) {
+			$normalized = $matches[1] . '.' . $matches[2] . '.0';
+
+			return strlen( $normalized ) <= 100 ? $normalized : null;
+		}
 		if ( 1 !== preg_match( '/\A(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?\z/D', $candidate ) ) {
 			return null;
 		}

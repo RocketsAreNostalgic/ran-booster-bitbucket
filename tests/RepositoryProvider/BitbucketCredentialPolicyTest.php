@@ -8,6 +8,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RAN\Booster\Bitbucket\BitbucketCredentialPolicy;
 use RAN\RepositoryProvider\InvalidCredentialInput;
+use RAN\RepositoryProvider\ProviderCode;
+use RAN\RepositoryProvider\ProviderSecretPolicyCatalog;
+use RAN\Secrets\SecretsFile;
 use RuntimeException;
 
 final class BitbucketCredentialPolicyTest extends TestCase {
@@ -25,6 +28,7 @@ final class BitbucketCredentialPolicyTest extends TestCase {
 		$policy = new BitbucketCredentialPolicy();
 
 		self::assertNull( $policy->credential_from_constants( array() ) );
+		self::assertNull( $policy->credential_from_constants( array( 'RAN_BOOSTER_BB_TOKEN' => null ) ) );
 		self::assertNull(
 			$policy->credential_from_constants(
 				array(
@@ -61,7 +65,6 @@ final class BitbucketCredentialPolicyTest extends TestCase {
 
 	/** @return iterable<string, array{mixed}> */
 	public static function invalid_constant_values(): iterable {
-		yield 'null' => array( null );
 		yield 'string' => array( self::TOKEN );
 		yield 'empty string' => array( '' );
 		yield 'integer' => array( 42 );
@@ -149,5 +152,14 @@ final class BitbucketCredentialPolicyTest extends TestCase {
 			self::assertStringNotContainsString( self::TOKEN, $exception->getMessage() );
 			self::assertStringNotContainsString( self::EMAIL, $exception->getMessage() );
 		}
+	}
+
+	public function test_core_secrets_file_lists_profiles_cleanly_when_constant_is_undefined(): void {
+		$catalog = new ProviderSecretPolicyCatalog();
+		$catalog->register( ProviderCode::parse( 'bb' ), new BitbucketCredentialPolicy(), null );
+		$secrets = new SecretsFile( null, array(), $catalog );
+
+		self::assertSame( array(), $secrets->credential_profiles( 'bb' ) );
+		self::assertNull( $secrets->credential_material( 'bb', null ) );
 	}
 }

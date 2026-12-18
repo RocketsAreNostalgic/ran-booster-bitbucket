@@ -10,7 +10,7 @@ This repository is a dependent RAN Booster add-on, not a standalone plugin.
 - Bitbucket does not claim the optional `RepositoryWebhookLifecycle` capability. Keep its existing provider behavior unchanged until a separately reviewed provider implementation proves those operations.
 - On a missing or incompatible Core, register no provider, make no remote calls, and render only the safe administrator compatibility notice.
 - The add-on may intentionally use public RAN Booster runtime classes through Core's shipped production autoloader after the runtime API guard. Do not vendor, copy, or ship RAN Booster production or test code.
-- Do not read Core sidecar paths, persist credentials, assume deployment authority, or reach into Core container/storage internals. Provider credentials arrive only through `ProviderCredentialStore`; authenticated delivery diagnostics and webhook-profile presence checks use only the provider-bound `AuthenticatedWebhookDeliveryEvidenceReader` supplied by Provider API 16 registration.
+- Do not read Core sidecar paths, persist credentials, assume deployment authority, or reach into Core container/storage internals. Provider credentials arrive only through `ProviderCredentialStore`; authenticated delivery diagnostics and webhook-profile presence checks use only the provider-bound `AuthenticatedWebhookDeliveryEvidenceReader` supplied by Provider API 17 registration.
 - The add-on owns one non-interactive guide at
   `ran_booster_documentation_sections_after_provider_bb`. It receives only the
   canonical documentation URL and administration scope, imports no Core
@@ -69,7 +69,7 @@ the existing webhook success/failure cases preserve the fixture exercise.
 PHPCS/PHPCBF and the suppression inventory include the existing HTTP `.stub`
 contract too. Its sole prefix exception is the exact `wp_remote_get` declaration,
 whose foreign identity is required by PHPStan. The adjacent-declaration and broad
-annotation controls protect that boundary. All 53 maintained PHP-bearing files
+annotation controls protect that boundary. All 56 maintained PHP-bearing files
 are now selected by both analysis and standards; accepted exception disposition
 remains separate from mechanical gate success.
 
