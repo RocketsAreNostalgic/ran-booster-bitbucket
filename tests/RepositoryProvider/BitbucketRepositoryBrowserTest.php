@@ -507,7 +507,7 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 			);
 		}
 		$this->queue( $responses );
-		$this->expect_browse_failure_after_requests( 5, 503 );
+		$this->expect_browse_failure_after_requests( 5, 504 );
 	}
 
 	public function test_pagination_rejects_credential_and_unlisted_query_parameters_in_next_url(): void {

@@ -66,9 +66,9 @@ final class BitbucketCredentialValidatorTest extends TestCase {
 			'https://api.bitbucket.org/2.0/repositories/rockets-are-nostalgic?pagelen=1',
 			$requests[0]['url']
 		);
-		self::assertSame( 15, $requests[0]['arguments']['timeout'] );
+		self::assertSame( 15.0, $requests[0]['arguments']['timeout'] );
 		self::assertSame( 0, $requests[0]['arguments']['redirection'] );
-		self::assertSame( 262144, $requests[0]['arguments']['limit_response_size'] );
+		self::assertSame( 262145, $requests[0]['arguments']['limit_response_size'] );
 		self::assertTrue( $requests[0]['arguments']['reject_unsafe_urls'] );
 		self::assertSame( 'application/json', $requests[0]['arguments']['headers']['Accept'] );
 		self::assertSame( 'RAN-Booster', $requests[0]['arguments']['headers']['User-Agent'] );
@@ -88,7 +88,7 @@ final class BitbucketCredentialValidatorTest extends TestCase {
 		self::assertTrue( $result->is_valid() );
 		self::assertCount( 1, $requests );
 		self::assertSame( 3.5, $requests[0]['arguments']['timeout'] );
-		self::assertSame( 12345, $requests[0]['arguments']['limit_response_size'] );
+		self::assertSame( 12346, $requests[0]['arguments']['limit_response_size'] );
 	}
 
 	public function test_missing_explicit_credential_never_falls_back_or_makes_a_request(): void {

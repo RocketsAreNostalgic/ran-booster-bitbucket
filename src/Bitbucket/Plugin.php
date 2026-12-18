@@ -16,7 +16,7 @@ use RAN\RepositoryProvider\RepositoryProvider;
 final class Plugin {
 
 	// Keep in sync with the literal versions in has_compatible_core() required by scripts/verify-release.php.
-	private const SUPPORTED_PROVIDER_API = 16;
+	private const SUPPORTED_PROVIDER_API = 17;
 	private const SUPPORTED_ADDON_API    = 18;
 
 	public static function boot(): void {
@@ -39,12 +39,12 @@ final class Plugin {
 				AuthenticatedWebhookDeliveryEvidenceReader $delivery_evidence,
 				ProviderRegistrationContext $registration_context
 			): RepositoryProvider {
-				unset( $registration_context );
-				$api      = new BitbucketApiClient();
-				$loader   = new BitbucketCredentialLoader( $credentials );
-				$browser  = new BitbucketRepositoryBrowser( $loader, $api );
-				$archives = new BitbucketArchivePreparer( $loader, $api );
-				$webhooks = new BitbucketWebhookNormalizer( $delivery_evidence );
+				$operation_allowed = static fn (): bool => $registration_context->operation_allowed();
+				$api               = new BitbucketApiClient( $operation_allowed );
+				$loader            = new BitbucketCredentialLoader( $credentials );
+				$browser           = new BitbucketRepositoryBrowser( $loader, $api, $operation_allowed );
+				$archives          = new BitbucketArchivePreparer( $loader, $api, $operation_allowed );
+				$webhooks          = new BitbucketWebhookNormalizer( $delivery_evidence );
 
 				return new BitbucketProvider(
 					new BitbucketCredentialValidator( $loader, $api ),
@@ -191,7 +191,7 @@ final class Plugin {
 	private static function has_compatible_core(): bool {
 		return ( ! defined( 'RAN_BOOSTER_RUNTIME_MODE' ) || 'single_site_supported' === RAN_BOOSTER_RUNTIME_MODE )
 			&& defined( 'RAN_BOOSTER_PROVIDER_API_VERSION' )
-			&& 16 === RAN_BOOSTER_PROVIDER_API_VERSION
+			&& 17 === RAN_BOOSTER_PROVIDER_API_VERSION
 			&& defined( 'RAN_BOOSTER_ADDON_API_VERSION' )
 			&& 18 === RAN_BOOSTER_ADDON_API_VERSION;
 	}

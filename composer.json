@@ -15,7 +15,7 @@
     ],
     "extra": {
         "ran-booster-core-candidate": {
-            "commit": "0e0010da092c4bc53900f27e3ee10d61dcd1366b"
+            "commit": "3fedcfa5de46b76e33a20305f6f6bf1d17b4a71a"
         },
         "ran-booster-core-certification": {
             "tag": "v1.0.0-beta.55",
@@ -34,7 +34,7 @@
             "requires-php": "8.3",
             "booster-apis": {
                 "required": {
-                    "provider": 16,
+                    "provider": 17,
                     "addon": 18
                 },
                 "optional": {}

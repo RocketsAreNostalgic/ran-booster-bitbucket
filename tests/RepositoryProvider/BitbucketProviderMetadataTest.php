@@ -30,7 +30,7 @@ final class BitbucketProviderMetadataTest extends TestCase {
 		self::assertSame( 'bb', $metadata->code->value );
 		self::assertSame( 'Bitbucket', $metadata->label );
 		self::assertSame( 'https://bitbucket.org/', $metadata->repository_url_base );
-		self::assertSame( 1, $metadata->archive_api_version );
+		self::assertSame( 2, $metadata->archive_api_version );
 
 		self::assertInstanceOf( ExtensionMetadata::class, $metadata->extension );
 		self::assertNull( $metadata->extension->version );

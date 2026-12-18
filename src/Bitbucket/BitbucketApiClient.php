@@ -4,17 +4,16 @@ declare(strict_types=1);
 
 namespace RAN\Booster\Bitbucket;
 
-use DateTimeImmutable;
-use DateTimeZone;
+use RAN\RepositoryProvider\ProviderRequestFailed;
+use RAN\RepositoryProvider\Support\BoundedHttpClient;
 use SensitiveParameter;
 
 /**
- * Bounded HTTP client for allow-listed Bitbucket Cloud repository endpoints.
+ * Bounded HTTP client for allow-listed Bitbucket Cloud repository endpoints backed by Core's BoundedHttpClient.
  */
 final readonly class BitbucketApiClient {
 
 	public const MAX_RETRY_AFTER              = 86400;
-	private const HTTP_DATE_FORMAT            = 'D, d M Y H:i:s \G\M\T';
 	private const API_ORIGIN                  = 'https://api.bitbucket.org';
 	private const API_PATH                    = '/2.0/repositories/';
 	private const CREDENTIAL_QUERY_PARAMETERS = array(
@@ -44,9 +43,54 @@ final readonly class BitbucketApiClient {
 		'page',
 		'pagelen',
 	);
+	private const TAG_COLLECTION_PARAMETERS   = array(
+		'after',
+		'fields',
+		'page',
+		'pagelen',
+		'sort',
+	);
 	private const RESOURCE_QUERY_PARAMETERS   = array(
 		'fields',
 	);
+
+	private BoundedHttpClient $http;
+
+	/** @param (callable(): bool)|null $operation_allowed Optional fresh host authorization check run around transport. */
+	public function __construct( ?callable $operation_allowed = null ) {
+		$this->http = new BoundedHttpClient(
+			allowed_origins: array( self::API_ORIGIN ),
+			max_response_bytes: 262144,
+			default_timeout: 15.0,
+			default_headers: array(
+				'Accept'     => 'application/json',
+				'User-Agent' => 'RAN-Booster',
+			),
+			transport: static function ( string $method, string $url, #[SensitiveParameter] array $arguments ): mixed {
+				unset( $method, $arguments['method'] );
+				$response = wp_remote_get( $url, $arguments );
+
+				if ( is_wp_error( $response ) ) {
+					if ( 'http_request_not_executed' === $response->get_error_code() ) {
+						throw BitbucketApiException::blocked_by_site();
+					}
+
+					throw BitbucketApiException::transport_error();
+				}
+
+				if ( ! is_array( $response )
+					|| ! is_array( $response['response'] ?? null )
+					|| ! is_int( $response['response']['code'] ?? null )
+					|| ! is_string( $response['body'] ?? null )
+				) {
+					throw BitbucketApiException::invalid_response();
+				}
+
+				return $response;
+			},
+			operation_allowed: $operation_allowed
+		);
+	}
 
 	public function get(
 		string $url,
@@ -56,44 +100,47 @@ final readonly class BitbucketApiClient {
 	): BitbucketApiResponse {
 		$this->assert_allowed_url( $url );
 
-		$arguments = array(
-			'timeout'             => $timeout,
-			'redirection'         => 0,
-			'limit_response_size' => $response_size,
-			'reject_unsafe_urls'  => true,
-			'headers'             => array(
-				'Accept'     => 'application/json',
-				'User-Agent' => 'RAN-Booster',
-			),
-		);
-
+		$headers = array();
 		if ( null !== $credential ) {
-			$arguments = $credential->authorize( $arguments );
+			$authorized = $credential->authorize( array( 'headers' => array() ) );
+			if ( ! is_array( $authorized['headers'] ?? null ) ) {
+				throw BitbucketCredentialException::not_usable();
+			}
+			foreach ( $authorized['headers'] as $name => $value ) {
+				if ( is_string( $name ) && is_string( $value ) ) {
+					$headers[ $name ] = $value;
+				}
+			}
 		}
 
-		$response = wp_remote_get( $url, $arguments );
-
-		if ( is_wp_error( $response ) ) {
-			if ( 'http_request_not_executed' === $response->get_error_code() ) {
+		try {
+			$result = $this->http->request(
+				'GET',
+				$url,
+				$headers,
+				null,
+				(float) $timeout,
+				$response_size
+			);
+		} catch ( ProviderRequestFailed $exception ) {
+			$reason = $exception->failure->reason;
+			if ( 'blocked_by_site' === $reason ) {
 				throw BitbucketApiException::blocked_by_site();
+			}
+			if ( 'response_too_large' === $reason ) {
+				throw BitbucketApiException::invalid_response();
 			}
 
 			throw BitbucketApiException::transport_error();
 		}
 
-		if ( ! is_array( $response )
-			|| ! is_array( $response['response'] ?? null )
-			|| ! is_int( $response['response']['code'] ?? null )
-			|| ! is_string( $response['body'] ?? null )
-		) {
-			throw BitbucketApiException::invalid_response();
-		}
+		$raw_response = $result['response'];
 
 		return new BitbucketApiResponse(
-			(int) wp_remote_retrieve_response_code( $response ),
-			wp_remote_retrieve_body( $response ),
-			self::parse_retry_after( $response ),
-			self::parse_rate_limit_reset_at( $response )
+			$result['status'],
+			$result['body'],
+			self::parse_retry_after( $raw_response ),
+			self::parse_rate_limit_reset_at( $raw_response )
 		);
 	}
 
@@ -104,32 +151,16 @@ final readonly class BitbucketApiClient {
 	 * @param array<string, mixed> $response Raw WordPress HTTP response.
 	 */
 	public static function parse_retry_after( #[SensitiveParameter] array $response, ?int $now = null ): ?int {
-		$raw      = wp_remote_retrieve_header( $response, 'retry-after' );
-		$resolved = null;
-
-		foreach ( is_array( $raw ) ? $raw : array( $raw ) as $value ) {
-			if ( ! is_string( $value ) ) {
-				continue;
-			}
-
-			$seconds = self::parse_positive_integer( $value, self::MAX_RETRY_AFTER, true );
-			if ( null === $seconds ) {
-				$trimmed  = trim( $value );
-				$retry_at = DateTimeImmutable::createFromFormat( '!' . self::HTTP_DATE_FORMAT, $trimmed, new DateTimeZone( 'GMT' ) );
-				if ( false !== $retry_at && $retry_at->format( self::HTTP_DATE_FORMAT ) === $trimmed ) {
-					$delta = $retry_at->getTimestamp() - ( $now ?? time() );
-					if ( $delta >= 1 ) {
-						$seconds = min( self::MAX_RETRY_AFTER, $delta );
-					}
-				}
-			}
-
-			if ( null !== $seconds && ( null === $resolved || $seconds > $resolved ) ) {
-				$resolved = $seconds;
-			}
+		$raw = wp_remote_retrieve_header( $response, 'retry-after' );
+		if ( '' === $raw || array() === $raw ) {
+			return null;
 		}
 
-		return $resolved;
+		return BoundedHttpClient::classify_http_failure(
+			429,
+			array( 'headers' => array( 'retry-after' => $raw ) ),
+			now: $now
+		)?->retry_after;
 	}
 
 	/**
@@ -139,19 +170,14 @@ final readonly class BitbucketApiClient {
 	 */
 	public static function parse_rate_limit_reset_at( #[SensitiveParameter] array $response ): ?int {
 		$raw = wp_remote_retrieve_header( $response, 'x-ratelimit-reset' );
-
-		foreach ( is_array( $raw ) ? $raw : array( $raw ) as $value ) {
-			if ( ! is_string( $value ) ) {
-				continue;
-			}
-
-			$reset = self::parse_positive_integer( $value, PHP_INT_MAX, false );
-			if ( null !== $reset ) {
-				return $reset;
-			}
+		if ( '' === $raw || array() === $raw ) {
+			return null;
 		}
 
-		return null;
+		return BoundedHttpClient::classify_http_failure(
+			429,
+			array( 'headers' => array( 'x-ratelimit-reset' => $raw ) )
+		)?->reset_at;
 	}
 
 	private function assert_allowed_url( string $url ): void {
@@ -237,6 +263,14 @@ final readonly class BitbucketApiClient {
 			return self::COLLECTION_QUERY_PARAMETERS;
 		}
 
+		if ( 3 === $count && 'downloads' === $segments[2] ) {
+			return self::COLLECTION_QUERY_PARAMETERS;
+		}
+
+		if ( 4 === $count && 'refs' === $segments[2] && 'tags' === $segments[3] ) {
+			return self::TAG_COLLECTION_PARAMETERS;
+		}
+
 		if ( 4 === $count && 'commit' === $segments[2] ) {
 			return self::RESOURCE_QUERY_PARAMETERS;
 		}
@@ -246,33 +280,5 @@ final readonly class BitbucketApiClient {
 		}
 
 		return array();
-	}
-
-	private static function parse_positive_integer( string $value, int $maximum, bool $clamp ): ?int {
-		$trimmed = trim( $value );
-		if ( 1 !== preg_match( '/\A[0-9]+\z/', $trimmed ) ) {
-			return null;
-		}
-
-		$normalized = ltrim( $trimmed, '0' );
-		if ( '' === $normalized ) {
-			return null;
-		}
-
-		$number = filter_var(
-			$normalized,
-			FILTER_VALIDATE_INT,
-			array(
-				'options' => array(
-					'min_range' => 1,
-					'max_range' => $maximum,
-				),
-			)
-		);
-		if ( false !== $number ) {
-			return $number;
-		}
-
-		return $clamp ? $maximum : null;
 	}
 }

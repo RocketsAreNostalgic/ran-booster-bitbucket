@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RAN\Booster\Bitbucket\BitbucketWebhookPolicy;
+use RAN\RepositoryProvider\InvalidWebhookInput;
 use RAN\RepositoryProvider\ProviderCode;
 use RAN\RepositoryProvider\SignedWebhookVerification;
 use RuntimeException;
@@ -36,61 +37,56 @@ final class BitbucketWebhookPolicyTest extends TestCase {
 		self::assertFalse( $policy->repository_target_matches( target: 'workspace/repository', repository_locator: 'workspace/other' ) );
 	}
 
-	/** @return iterable<string, array{string, string, string}> */
+	/** @return iterable<string, array{string, string}> */
 	public static function invalid_targets(): iterable {
 		yield 'owner' => array(
 			'owner',
 			'invalid workspace',
-			'Workspace-scoped webhook secrets require a valid provider workspace.',
 		);
 		yield 'repository' => array(
 			'repository',
 			'workspace/repository/extra',
-			'Repository-scoped webhook secrets require a workspace/repository target.',
 		);
 		yield 'repository with embedded newline in workspace' => array(
 			'repository',
 			"workspace\n/repository",
-			'Repository-scoped webhook secrets require a workspace/repository target.',
 		);
 		yield 'repository current directory segment' => array(
 			'repository',
 			'workspace/.',
-			'Repository-scoped webhook secrets require a workspace/repository target.',
 		);
 		yield 'repository parent directory segment' => array(
 			'repository',
 			'workspace/..',
-			'Repository-scoped webhook secrets require a workspace/repository target.',
 		);
 		yield 'workspace current directory segment' => array(
 			'repository',
 			'./repository',
-			'Repository-scoped webhook secrets require a workspace/repository target.',
 		);
 		yield 'workspace parent directory segment' => array(
 			'repository',
 			'../repository',
-			'Repository-scoped webhook secrets require a workspace/repository target.',
 		);
 	}
 
 	#[DataProvider( 'invalid_targets' )]
-	public function test_invalid_targets_use_bitbucket_workspace_terminology( string $scope, string $target, string $message ): void {
+	public function test_invalid_targets_are_rejected_with_typed_invalid_webhook_input( string $scope, string $target ): void {
 		$policy = new BitbucketWebhookPolicy();
 
-		$this->expectException( RuntimeException::class );
-		$this->expectExceptionMessage( $message );
-
-		$policy->normalize_webhook(
-			array(
-				'label'        => 'Test',
-				'scope'        => $scope,
-				'target'       => $target,
-				'authority_id' => '',
-			),
-			self::SECRET
-		);
+		try {
+			$policy->normalize_webhook(
+				array(
+					'label'        => 'Test',
+					'scope'        => $scope,
+					'target'       => $target,
+					'authority_id' => '',
+				),
+				self::SECRET
+			);
+			self::fail( 'Expected invalid webhook target to throw InvalidWebhookInput.' );
+		} catch ( InvalidWebhookInput $exception ) {
+			self::assertSame( InvalidWebhookInput::INVALID_TARGET, $exception->reason );
+		}
 	}
 
 	/** @return iterable<string, array{string}> */

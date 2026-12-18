@@ -1189,7 +1189,7 @@ final class BitbucketArchivePreparerTest extends TestCase {
 					'headers'  => array(),
 				),
 				'expected_code'          => 408,
-				'expected_reason'        => 'http_4xx_other',
+				'expected_reason'        => 'http_timeout',
 				'expected_http_status'   => 408,
 				'expected_retry_after'   => null,
 				'expected_reset_at'      => null,
@@ -1376,6 +1376,54 @@ final class BitbucketArchivePreparerTest extends TestCase {
 		self::assertStringNotContainsString( self::TOKEN, $exception->getMessage(), $context );
 		self::assertStringNotContainsString( self::EMAIL, $exception->getMessage(), $context );
 		self::assertStringNotContainsString( self::RESPONSE_CANARY, $exception->getMessage(), $context );
+	}
+
+	public function test_selected_commit_and_operation_guard_support_archive_api_v2(): void {
+		$this->queue(
+			array(
+				$this->response( 200, $this->commit_body( self::COMMIT, 'acme/example', self::REPOSITORY_UUID ) ),
+				$this->response( 200, $this->commit_body( self::COMMIT, 'acme/example', self::REPOSITORY_UUID ) ),
+			)
+		);
+		$allowed  = true;
+		$preparer = new BitbucketArchivePreparer(
+			new BitbucketCredentialLoader( new BitbucketProviderCredentialStore( $this->secrets() ) ),
+			new BitbucketApiClient(
+				static function () use ( &$allowed ): bool {
+					return $allowed;
+				}
+			),
+			static function () use ( &$allowed ): bool {
+				return $allowed;
+			}
+		);
+		$archive  = $preparer->prepare_archive(
+			new ArchiveRequest(
+				new RepositoryReference( 'acme/example', self::REPOSITORY_UUID, false, null ),
+				self::COMMIT,
+				null,
+				null,
+				self::COMMIT
+			)
+		);
+
+		self::assertSame( self::COMMIT, $archive->get_resolved_ref() );
+		self::assertSame( 'https://bitbucket.org/acme/example/get/' . self::COMMIT . '.zip', $archive->get_url() );
+		$archive->verify_current_head();
+		self::assertCount( 2, $this->requests() );
+		$archive->cleanup();
+
+		$allowed = false;
+		$this->expectException( \RAN\RepositoryProvider\Support\OperationRefused::class );
+		$preparer->prepare_archive(
+			new ArchiveRequest(
+				new RepositoryReference( 'acme/example', self::REPOSITORY_UUID, false, null ),
+				self::COMMIT,
+				null,
+				null,
+				self::COMMIT
+			)
+		);
 	}
 
 	private function reset_harness(): void {

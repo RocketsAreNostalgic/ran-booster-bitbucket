@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace RAN\Booster\Bitbucket;
 
 use RAN\Extension\ExtensionMetadata;
-use RAN\RepositoryProvider\Admin\CredentialFieldMetadata;
-use RAN\RepositoryProvider\Admin\CredentialKindMetadata;
 use RAN\RepositoryProvider\Admin\ProviderAdminMetadata;
 use RAN\RepositoryProvider\Admin\ProviderNavigationPlacement;
 use RAN\RepositoryProvider\Admin\ProviderSetupMetadata;
@@ -56,30 +54,7 @@ final readonly class BitbucketProvider implements RepositoryProvider, Credential
 			'Workspace',
 			new ProviderAdminMetadata(
 				array(
-					new CredentialKindMetadata(
-						'api-token',
-						'Bitbucket API token',
-						'API token',
-						'Paste the API token',
-						array(
-							new CredentialFieldMetadata(
-								'workspace',
-								'Workspace',
-								'text',
-								true,
-								'workspace-slug',
-								'The Bitbucket workspace that the token can access.'
-							),
-							new CredentialFieldMetadata(
-								'email',
-								'Atlassian account email',
-								'email',
-								true,
-								'name@example.com',
-								'The Atlassian account email used with the API token.'
-							),
-						)
-					),
+					BitbucketCredentialPolicy::kind_metadata(),
 				),
 				array(
 					new WebhookScopeMetadata(
@@ -129,6 +104,7 @@ final readonly class BitbucketProvider implements RepositoryProvider, Credential
 				),
 				'workspace/repository'
 			),
+			archive_api_version: 2,
 			extension: new ExtensionMetadata(
 				version: self::extension_version(),
 				homepage_url: 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket',

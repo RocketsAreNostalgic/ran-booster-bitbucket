@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace RAN\Booster\Bitbucket;
 
 use RAN\RepositoryProvider\ProviderFailure;
+use RAN\RepositoryProvider\Support\BoundedHttpClient;
 
 /**
  * Bounded Bitbucket Cloud API HTTP response with parsed typed rate-limit metadata.
@@ -36,13 +37,12 @@ final readonly class BitbucketApiResponse {
 	}
 
 	/**
-	 * Map a non-2xx Bitbucket HTTP status to Core's closed ProviderFailure vocabulary.
+	 * Map a non-2xx Bitbucket HTTP status to Core's closed ProviderFailure vocabulary via BoundedHttpClient.
 	 */
-	public function to_provider_failure( string $not_found_reason = 'repository_not_found_or_no_access' ): ?ProviderFailure {
-		if ( $this->status >= 200 && $this->status < 300 ) {
-			return null;
-		}
-
+	public function to_provider_failure(
+		string $not_found_reason = 'repository_not_found_or_no_access',
+		string $gone_reason = 'http_4xx_other'
+	): ?ProviderFailure {
 		if ( 429 === $this->status ) {
 			return new ProviderFailure(
 				'rate_limited',
@@ -52,19 +52,11 @@ final readonly class BitbucketApiResponse {
 			);
 		}
 
-		$reason = match ( true ) {
-			401 === $this->status => 'credential_rejected',
-			403 === $this->status => 'permission_denied',
-			404 === $this->status => $not_found_reason,
-			$this->status >= 300 && $this->status < 400 => 'redirect_blocked',
-			$this->status >= 400 && $this->status < 500 => 'http_4xx_other',
-			$this->status >= 500 && $this->status <= 599 => 'http_5xx',
-			default => 'response_invalid',
-		};
-
-		return new ProviderFailure(
-			$reason,
-			$this->status >= 100 && $this->status <= 599 ? $this->status : null
+		return BoundedHttpClient::classify_http_failure(
+			$this->status,
+			null,
+			$not_found_reason,
+			gone_reason: $gone_reason
 		);
 	}
 }

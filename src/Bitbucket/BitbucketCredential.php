@@ -48,7 +48,7 @@ final readonly class BitbucketCredential {
 	 * @param array<string, mixed> $arguments WordPress HTTP request arguments.
 	 * @return array<string, mixed>
 	 */
-	public function authorize( array $arguments ): array {
+	public function authorize( #[SensitiveParameter] array $arguments ): array {
 		$headers = $arguments['headers'] ?? array();
 
 		if ( ! is_array( $headers ) ) {
