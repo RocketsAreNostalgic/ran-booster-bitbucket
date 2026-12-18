@@ -27,13 +27,17 @@ use RAN\RepositoryProvider\RepositoryBrowser;
 use RAN\RepositoryProvider\RepositoryDescriptor;
 use RAN\RepositoryProvider\RepositoryLookupRequest;
 use RAN\RepositoryProvider\RepositoryProvider;
+use RAN\RepositoryProvider\RepositoryReference;
+use RAN\RepositoryProvider\RepositoryReleaseSupport;
 use RAN\RepositoryProvider\WebhookEnvelope;
 use RAN\RepositoryProvider\WebhookNormalizer;
 use RAN\RepositoryProvider\WebhookRequest;
 
-final readonly class BitbucketProvider implements RepositoryProvider, CredentialValidator, RepositoryBrowser, WebhookNormalizer, ProviderCredentialPolicySupplier {
+final readonly class BitbucketProvider implements RepositoryProvider, CredentialValidator, RepositoryBrowser, WebhookNormalizer, ProviderCredentialPolicySupplier, RepositoryReleaseSupport {
 
 	private const ICON_PATH = 'M.778 1.213a.768.768 0 00-.768.892l3.263 19.81c.084.5.515.868 1.022.873H19.95a.772.772 0 00.77-.646l3.27-20.03a.768.768 0 00-.768-.891zM14.52 15.53H9.522L8.17 8.466h7.561z';
+
+	private const RELEASES_DOCUMENTATION_URL = 'https://support.atlassian.com/bitbucket-cloud/docs/deploy-build-artifacts-to-bitbucket-downloads/';
 
 	private ProviderMetadata $metadata;
 	private BitbucketDiagnostics $diagnostics;
@@ -43,7 +47,8 @@ final readonly class BitbucketProvider implements RepositoryProvider, Credential
 		private BitbucketCredentialValidator $credential_validator,
 		private BitbucketRepositoryBrowser $browser,
 		private BitbucketArchivePreparer $archives,
-		private BitbucketWebhookNormalizer $webhooks
+		private BitbucketWebhookNormalizer $webhooks,
+		private BitbucketReleases $releases
 	) {
 		$this->diagnostics       = new BitbucketDiagnostics( $credential_validator, $browser );
 		$this->credential_policy = new BitbucketCredentialPolicy();
@@ -77,7 +82,7 @@ final readonly class BitbucketProvider implements RepositoryProvider, Credential
 					),
 				),
 				new ProviderSetupMetadata(
-					'Public repositories need no token. A saved Bitbucket Cloud API token may be selected as the default identity for public repository lookup across workspaces; use a dedicated, expiring token with only Repositories: Read (read:repository:bitbucket) for that purpose. For private repositories and deployments, save the token with the Atlassian account email and intended workspace: Booster continues to enforce that workspace boundary. Do not add Webhooks, Pull requests, Projects, Pipelines, Runners, Issues, SSH keys or any Write, Admin or Delete permission: Booster only reads repository data and archives, and does not create provider webhooks. App passwords and workspace, project or repository access tokens are not supported. Choose an expiry that suits your policy and replace the token before it expires.',
+					'Public repositories need no token. A saved Bitbucket Cloud API token may be selected as the default identity for public repository lookup across workspaces; use a dedicated, expiring token with only Repositories: Read (read:repository:bitbucket) for that purpose. For private repositories and deployments, save the token with the Atlassian account email and intended workspace: Booster continues to enforce that workspace boundary. Published releases on Bitbucket Cloud use repository Downloads, which requires a Bitbucket Cloud Standard or Premium plan; Branch tracking works on Free plans. Do not add Webhooks, Pull requests, Projects, Pipelines, Runners, Issues, SSH keys or any Write, Admin or Delete permission: Booster only reads repository data and archives, and does not create provider webhooks. App passwords and workspace, project or repository access tokens are not supported. Choose an expiry that suits your policy and replace the token before it expires.',
 					array(
 						array(
 							'label' => 'Create a Bitbucket Cloud API token',
@@ -95,7 +100,8 @@ final readonly class BitbucketProvider implements RepositoryProvider, Credential
 					'Repository settings → Webhooks → Add webhook',
 					'Repository push',
 					'https://support.atlassian.com/bitbucket-cloud/docs/manage-webhooks/',
-					'https://support.atlassian.com/bitbucket-cloud/docs/troubleshoot-webhooks/'
+					'https://support.atlassian.com/bitbucket-cloud/docs/troubleshoot-webhooks/',
+					releases_documentation_url: self::RELEASES_DOCUMENTATION_URL
 				),
 				new ProviderNavigationPlacement(
 					ProviderNavigationPlacement::GIT_HOST,
@@ -164,6 +170,30 @@ final readonly class BitbucketProvider implements RepositoryProvider, Credential
 
 	public function normalize_webhook( WebhookRequest $request ): WebhookEnvelope {
 		return $this->webhooks->normalize_webhook( $request );
+	}
+
+	public function expected_update_uri( RepositoryReference $repository ): string {
+		return $this->releases->expected_update_uri( $repository );
+	}
+
+	public function release_details_url( RepositoryReference $repository, string $tag ): string {
+		return $this->releases->release_details_url( $repository, $tag );
+	}
+
+	public function list_releases(
+		RepositoryReference $repository,
+		array $conditional = array(),
+		bool $asset_binding = false
+	): array {
+		return $this->releases->list_releases( $repository, $conditional, $asset_binding );
+	}
+
+	public function resolve_release(
+		RepositoryReference $repository,
+		string $provider_release_id,
+		?string $expected_tag = null
+	): array {
+		return $this->releases->resolve_release( $repository, $provider_release_id, $expected_tag );
 	}
 
 	private static function extension_version(): ?string {

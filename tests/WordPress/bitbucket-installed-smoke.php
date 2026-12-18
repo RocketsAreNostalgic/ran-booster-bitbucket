@@ -127,7 +127,7 @@ if ( 1 !== count( array_filter( $providers, static fn( string $code ): bool => '
 $provider = $registry->get( 'bb' );
 $metadata = $provider->get_metadata();
 if ( 'bb' !== $metadata->code->value
-	|| $provider instanceof RAN\RepositoryProvider\RepositoryReleaseSupport
+	|| ! $provider instanceof RAN\RepositoryProvider\RepositoryReleaseSupport
 	|| $provider instanceof RAN\RepositoryProvider\RepositoryWebhookLifecycle
 ) {
 	throw new RuntimeException( 'The installed Bitbucket provider capability contract is invalid.' );
@@ -142,7 +142,7 @@ if ( ! $metadata->extension instanceof RAN\Extension\ExtensionMetadata
 	|| '#2684ff' !== $metadata->extension->secondary_color
 	|| ! is_array( $metadata->extension->icon_paths )
 	|| 1 !== count( $metadata->extension->icon_paths )
-	|| null !== $metadata->admin?->setup?->releases_documentation_url
+	|| 'https://support.atlassian.com/bitbucket-cloud/docs/deploy-build-artifacts-to-bitbucket-downloads/' !== $metadata->admin?->setup?->releases_documentation_url
 ) {
 	throw new RuntimeException( 'The installed Bitbucket provider metadata contract is invalid.' );
 }

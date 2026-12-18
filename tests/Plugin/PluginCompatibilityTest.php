@@ -251,7 +251,7 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertTrue( $result['owner_requires_managed_target'] );
 		self::assertSame( 200, $result['navigation_slot'] );
 		self::assertSame( 0, $result['credential_store_reads'] );
-		self::assertSame( array( false ), $result['implements_release_capabilities'] );
+		self::assertSame( array( true ), $result['implements_release_capabilities'] );
 		self::assertFalse( $result['implements_webhook_lifecycle'] );
 		self::assertSame(
 			array(
@@ -260,7 +260,10 @@ final class PluginCompatibilityTest extends TestCase {
 			),
 			$result['credential_fields_host_determining']
 		);
-		self::assertNull( $result['releases_documentation_url'] );
+		self::assertSame(
+			'https://support.atlassian.com/bitbucket-cloud/docs/deploy-build-artifacts-to-bitbucket-downloads/',
+			$result['releases_documentation_url']
+		);
 		self::assertSame( $this->manifest_version(), $result['extension_version'] );
 		self::assertSame( 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket', $result['extension_homepage_url'] );
 		self::assertSame( 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues', $result['extension_support_url'] );
@@ -291,7 +294,7 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertTrue( $result['owner_requires_managed_target'] );
 		self::assertSame( 200, $result['navigation_slot'] );
 		self::assertSame( 0, $result['credential_store_reads'] );
-		self::assertSame( array( false ), $result['implements_release_capabilities'] );
+		self::assertSame( array( true ), $result['implements_release_capabilities'] );
 		self::assertFalse( $result['implements_webhook_lifecycle'] );
 		self::assertSame(
 			array(
@@ -300,7 +303,10 @@ final class PluginCompatibilityTest extends TestCase {
 			),
 			$result['credential_fields_host_determining']
 		);
-		self::assertNull( $result['releases_documentation_url'] );
+		self::assertSame(
+			'https://support.atlassian.com/bitbucket-cloud/docs/deploy-build-artifacts-to-bitbucket-downloads/',
+			$result['releases_documentation_url']
+		);
 		self::assertSame( $this->manifest_version(), $result['extension_version'] );
 		self::assertSame( 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket', $result['extension_homepage_url'] );
 		self::assertSame( 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues', $result['extension_support_url'] );

@@ -45,12 +45,14 @@ final class Plugin {
 				$browser           = new BitbucketRepositoryBrowser( $loader, $api, $operation_allowed );
 				$archives          = new BitbucketArchivePreparer( $loader, $api, $operation_allowed );
 				$webhooks          = new BitbucketWebhookNormalizer( $delivery_evidence );
+				$releases          = new BitbucketReleases( $loader, $api, $operation_allowed );
 
 				return new BitbucketProvider(
 					new BitbucketCredentialValidator( $loader, $api ),
 					$browser,
 					$archives,
-					$webhooks
+					$webhooks,
+					$releases
 				);
 			}
 		);
