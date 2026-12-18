@@ -114,9 +114,11 @@ final class BitbucketCredentialValidatorTest extends TestCase {
 		$secrets = new SecretsFile(
 			sys_get_temp_dir() . '/ran-booster-validator-missing-' . bin2hex( random_bytes( 8 ) ) . '.php',
 			array(
-				'RAN_BOOSTER_BITBUCKET_WORKSPACE' => 'rockets-are-nostalgic',
-				'RAN_BOOSTER_BITBUCKET_EMAIL'     => 'credential-material-canary@example.test:smuggled',
-				'RAN_BOOSTER_BITBUCKET_TOKEN'     => self::TOKEN,
+				'RAN_BOOSTER_BB_TOKEN' => array(
+					'workspace' => 'rockets-are-nostalgic',
+					'email'     => 'credential-material-canary@example.test:smuggled',
+					'token'     => self::TOKEN,
+				),
 			)
 		);
 

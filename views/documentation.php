@@ -33,7 +33,7 @@ $ran_booster_bitbucket_support_url        = 'https://github.com/RocketsAreNostal
 			<span aria-hidden="true"> · </span>
 			<a href="<?php echo esc_url( $ran_booster_bitbucket_install_theme_url ); ?>"><?php esc_html_e( 'Install a theme', 'ran-booster-bitbucket' ); ?></a>
 		</p>
-		<p><?php esc_html_e( 'For configuration-managed installations, define RAN_BOOSTER_BITBUCKET_WORKSPACE, RAN_BOOSTER_BITBUCKET_EMAIL and RAN_BOOSTER_BITBUCKET_TOKEN together. Constants are an alternative credential source; do not duplicate the same credential in the administrator screen.', 'ran-booster-bitbucket' ); ?></p>
+		<p><?php esc_html_e( 'For configuration-managed installations, define RAN_BOOSTER_BB_TOKEN as an associative array containing workspace, email and token keys. Constants are an alternative credential source; do not duplicate the same credential in the administrator screen.', 'ran-booster-bitbucket' ); ?></p>
 
 		<h3><?php esc_html_e( 'Set up Push-to-Deploy manually', 'ran-booster-bitbucket' ); ?></h3>
 		<p><?php esc_html_e( 'This add-on verifies Bitbucket webhooks but does not create or remove them at Bitbucket. In the Bitbucket provider screen, create a workspace-scoped or repository-scoped webhook secret and copy it when Core presents it. A repository secret gives the narrowest isolation; a workspace secret can be reused only for repositories in that workspace.', 'ran-booster-bitbucket' ); ?></p>

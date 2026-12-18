@@ -18,9 +18,8 @@ use SensitiveParameter;
  */
 final readonly class BitbucketCredentialPolicy implements ProviderCredentialPolicy {
 
-	private const WORKSPACE_CONSTANT = 'RAN_BOOSTER_BITBUCKET_WORKSPACE';
-	private const EMAIL_CONSTANT     = 'RAN_BOOSTER_BITBUCKET_EMAIL';
-	private const TOKEN_CONSTANT     = 'RAN_BOOSTER_BITBUCKET_TOKEN';
+	private const TOKEN_CONSTANT        = 'RAN_BOOSTER_BB_TOKEN';
+	private const ALLOWED_CONSTANT_KEYS = array( 'workspace', 'email', 'token' );
 
 	private StandardCredentialPolicy $policy;
 
@@ -50,7 +49,7 @@ final readonly class BitbucketCredentialPolicy implements ProviderCredentialPoli
 					'email'     => $email,
 				);
 			},
-			constant_names: array( self::WORKSPACE_CONSTANT, self::EMAIL_CONSTANT, self::TOKEN_CONSTANT )
+			constant_names: array( self::TOKEN_CONSTANT )
 		);
 	}
 
@@ -103,20 +102,25 @@ final readonly class BitbucketCredentialPolicy implements ProviderCredentialPoli
 	}
 
 	public function credential_from_constants( #[SensitiveParameter] array $constants ): ?array {
-		$workspace = $constants[ self::WORKSPACE_CONSTANT ] ?? '';
-		$email     = $constants[ self::EMAIL_CONSTANT ] ?? '';
-		$token     = $constants[ self::TOKEN_CONSTANT ] ?? '';
-		$values    = array_filter(
-			array( $workspace, $email, $token ),
-			static fn ( mixed $value ): bool => is_string( $value ) && '' !== trim( $value )
-		);
-
-		if ( array() === $values ) {
+		if ( ! array_key_exists( self::TOKEN_CONSTANT, $constants ) ) {
 			return null;
 		}
 
-		if ( 3 !== count( $values ) ) {
-			throw new RuntimeException( 'Bitbucket deployment constants require workspace, email, and API token together.' );
+		$value = $constants[ self::TOKEN_CONSTANT ];
+		if ( ! is_array( $value ) || array() === $value || array_is_list( $value ) ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Fixed administrator-safe closed reason and copy verified by InvalidCredentialInput.
+			throw new InvalidCredentialInput(
+				InvalidCredentialInput::INVALID_CONFIGURATION,
+				'RAN_BOOSTER_BB_TOKEN must be an associative array containing workspace, email, and token.'
+			);
+		}
+
+		if ( array() !== array_diff( array_keys( $value ), self::ALLOWED_CONSTANT_KEYS ) ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Fixed administrator-safe closed reason and copy verified by InvalidCredentialInput.
+			throw new InvalidCredentialInput(
+				InvalidCredentialInput::INVALID_CONFIGURATION,
+				'RAN_BOOSTER_BB_TOKEN contains unsupported fields.'
+			);
 		}
 
 		return $this->normalize_credential(
@@ -124,11 +128,11 @@ final readonly class BitbucketCredentialPolicy implements ProviderCredentialPoli
 				'label'         => 'Deployment configuration',
 				'kind'          => 'api-token',
 				'configuration' => array(
-					'workspace' => $workspace,
-					'email'     => $email,
+					'workspace' => $value['workspace'] ?? '',
+					'email'     => $value['email'] ?? '',
 				),
 			),
-			$token
+			$value['token'] ?? ''
 		);
 	}
 

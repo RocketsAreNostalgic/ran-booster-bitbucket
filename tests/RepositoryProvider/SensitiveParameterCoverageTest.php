@@ -151,9 +151,11 @@ final class SensitiveParameterCoverageTest extends TestCase {
 			'BitbucketCredentialPolicy::credential_from_constants' => static function () use ( $email_canary, $token_canary ): void {
 				( new BitbucketCredentialPolicy() )->credential_from_constants(
 					array(
-						'RAN_BOOSTER_BITBUCKET_WORKSPACE' => '',
-						'RAN_BOOSTER_BITBUCKET_EMAIL'     => $email_canary,
-						'RAN_BOOSTER_BITBUCKET_TOKEN'     => $token_canary,
+						'RAN_BOOSTER_BB_TOKEN' => array(
+							'workspace' => '',
+							'email'     => $email_canary,
+							'token'     => $token_canary,
+						),
 					)
 				);
 			},
