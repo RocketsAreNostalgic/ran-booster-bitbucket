@@ -34,7 +34,7 @@ final class PluginCompatibilityTest extends TestCase {
 			array(
 				'schema'             => 1,
 				'id'                 => 'ran-booster-bitbucket',
-				'name'               => 'RAN Booster Bitbucket Cloud',
+				'name'               => 'RAN Booster for Bitbucket Cloud',
 				'plugin-basename'    => 'ran-booster-bitbucket/ran-booster-bitbucket.php',
 				'repository'         => 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket',
 				'update-uri'         => 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket',
@@ -56,7 +56,7 @@ final class PluginCompatibilityTest extends TestCase {
 			),
 			$composer['extra']['ran-booster-extension'] ?? null
 		);
-		self::assertStringContainsString( 'Plugin Name: RAN Booster Bitbucket Cloud', $entrypoint );
+		self::assertStringContainsString( 'Plugin Name: RAN Booster for Bitbucket Cloud', $entrypoint );
 		self::assertStringContainsString( 'Update URI: https://github.com/RocketsAreNostalgic/ran-booster-bitbucket', $entrypoint );
 		self::assertStringContainsString( '17 === RAN_BOOSTER_PROVIDER_API_VERSION', $plugin );
 		self::assertStringContainsString( '18 === RAN_BOOSTER_ADDON_API_VERSION', $plugin );
@@ -153,7 +153,7 @@ final class PluginCompatibilityTest extends TestCase {
 	public function test_it_fails_closed_with_provider_api_sixteen_and_current_add_on_api(): void {
 		$this->assert_tuple_fails_closed_in_both_load_orders(
 			'provider-sixteen-addon-eighteen',
-			'RAN Booster needs an update for RAN Booster Bitbucket Cloud (requires Provider API 17, RAN Booster provides 16).',
+			'RAN Booster needs an update for RAN Booster for Bitbucket Cloud (requires Provider API 17, RAN Booster provides 16).',
 			'plugins.php?s=RAN%20Booster'
 		);
 	}
@@ -161,7 +161,7 @@ final class PluginCompatibilityTest extends TestCase {
 	public function test_it_fails_closed_with_provider_api_fifteen_and_current_add_on_api(): void {
 		$this->assert_tuple_fails_closed_in_both_load_orders(
 			'provider-fifteen-addon-eighteen',
-			'RAN Booster needs an update for RAN Booster Bitbucket Cloud (requires Provider API 17, RAN Booster provides 15).',
+			'RAN Booster needs an update for RAN Booster for Bitbucket Cloud (requires Provider API 17, RAN Booster provides 15).',
 			'plugins.php?s=RAN%20Booster'
 		);
 	}
@@ -169,7 +169,7 @@ final class PluginCompatibilityTest extends TestCase {
 	public function test_it_fails_closed_with_provider_api_fourteen_and_current_add_on_api(): void {
 		$this->assert_tuple_fails_closed_in_both_load_orders(
 			'provider-fourteen-addon-eighteen',
-			'RAN Booster needs an update for RAN Booster Bitbucket Cloud (requires Provider API 17, RAN Booster provides 14).',
+			'RAN Booster needs an update for RAN Booster for Bitbucket Cloud (requires Provider API 17, RAN Booster provides 14).',
 			'plugins.php?s=RAN%20Booster'
 		);
 	}
@@ -177,7 +177,7 @@ final class PluginCompatibilityTest extends TestCase {
 	public function test_it_fails_closed_with_provider_api_thirteen_and_current_add_on_api(): void {
 		$this->assert_tuple_fails_closed_in_both_load_orders(
 			'provider-thirteen-addon-eighteen',
-			'RAN Booster needs an update for RAN Booster Bitbucket Cloud (requires Provider API 17, RAN Booster provides 13).',
+			'RAN Booster needs an update for RAN Booster for Bitbucket Cloud (requires Provider API 17, RAN Booster provides 13).',
 			'plugins.php?s=RAN%20Booster'
 		);
 	}
@@ -185,7 +185,7 @@ final class PluginCompatibilityTest extends TestCase {
 	public function test_it_fails_closed_with_current_provider_and_immediate_old_add_on_api(): void {
 		$this->assert_tuple_fails_closed_in_both_load_orders(
 			'provider-seventeen-addon-seventeen',
-			'RAN Booster needs an update for RAN Booster Bitbucket Cloud (requires Add-on API 18, RAN Booster provides 17).',
+			'RAN Booster needs an update for RAN Booster for Bitbucket Cloud (requires Add-on API 18, RAN Booster provides 17).',
 			'plugins.php?s=RAN%20Booster'
 		);
 	}
@@ -193,7 +193,7 @@ final class PluginCompatibilityTest extends TestCase {
 	public function test_it_fails_closed_with_the_immediate_old_provider_and_add_on_tuple(): void {
 		$this->assert_tuple_fails_closed_in_both_load_orders(
 			'provider-sixteen-addon-seventeen',
-			'RAN Booster needs an update for RAN Booster Bitbucket Cloud (requires Provider API 17, RAN Booster provides 16; requires Add-on API 18, RAN Booster provides 17).',
+			'RAN Booster needs an update for RAN Booster for Bitbucket Cloud (requires Provider API 17, RAN Booster provides 16; requires Add-on API 18, RAN Booster provides 17).',
 			'plugins.php?s=RAN%20Booster'
 		);
 	}
@@ -201,16 +201,16 @@ final class PluginCompatibilityTest extends TestCase {
 	public function test_it_fails_closed_with_newer_provider_api(): void {
 		$this->assert_tuple_fails_closed_in_both_load_orders(
 			'provider-eighteen-addon-eighteen',
-			'RAN Booster Bitbucket Cloud needs an update to match this version of RAN Booster (requires Provider API 17, RAN Booster provides 18).',
-			'plugins.php?s=RAN%20Booster%20Bitbucket%20Cloud'
+			'RAN Booster for Bitbucket Cloud needs an update to match this version of RAN Booster (requires Provider API 17, RAN Booster provides 18).',
+			'plugins.php?s=RAN%20Booster%20for%20Bitbucket%20Cloud'
 		);
 	}
 
 	public function test_it_fails_closed_with_newer_add_on_api(): void {
 		$this->assert_tuple_fails_closed_in_both_load_orders(
 			'provider-seventeen-addon-nineteen',
-			'RAN Booster Bitbucket Cloud needs an update to match this version of RAN Booster (requires Add-on API 18, RAN Booster provides 19).',
-			'plugins.php?s=RAN%20Booster%20Bitbucket%20Cloud'
+			'RAN Booster for Bitbucket Cloud needs an update to match this version of RAN Booster (requires Add-on API 18, RAN Booster provides 19).',
+			'plugins.php?s=RAN%20Booster%20for%20Bitbucket%20Cloud'
 		);
 	}
 
@@ -221,7 +221,7 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertSame( 0, $result['implementation_load_attempts'] );
 		self::assertIsString( $result['compatibility_notice'] );
 		self::assertStringContainsString(
-			'RAN Booster Bitbucket Cloud is not compatible with this version of RAN Booster (requires Provider API 17 and Add-on API 18).',
+			'RAN Booster for Bitbucket Cloud is not compatible with this version of RAN Booster (requires Provider API 17 and Add-on API 18).',
 			$result['compatibility_notice']
 		);
 		self::assertStringContainsString(

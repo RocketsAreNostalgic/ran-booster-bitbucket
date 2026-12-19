@@ -43,8 +43,7 @@ final class SensitiveParameterCoverageTest extends TestCase {
 			'validate_submitted_credential' => array( 'metadata', 'secret' ),
 		),
 		BitbucketWebhookPolicy::class    => array(
-			'normalize_webhook'      => array( 'secret' ),
-			'webhook_from_constants' => array( 'constants' ),
+			'normalize_webhook' => array( 'secret' ),
 		),
 	);
 

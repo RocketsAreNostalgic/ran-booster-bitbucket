@@ -1,5 +1,5 @@
 {
-    "name": "ran/booster-bitbucket",
+    "name": "rocketsarenostalgic/booster-bitbucket",
     "description": "Bitbucket Cloud provider for RAN Booster.",
     "type": "wordpress-plugin",
     "license": "GPL-2.0-or-later",
@@ -15,7 +15,7 @@
     ],
     "extra": {
         "ran-booster-core-candidate": {
-            "commit": "3fedcfa5de46b76e33a20305f6f6bf1d17b4a71a"
+            "commit": "47b8b421f3dd2058c01fe4396ddfced9365ced5c"
         },
         "ran-booster-core-certification": {
             "tag": "v1.0.0-beta.55",
@@ -25,7 +25,7 @@
         "ran-booster-extension": {
             "schema": 1,
             "id": "ran-booster-bitbucket",
-            "name": "RAN Booster Bitbucket Cloud",
+            "name": "RAN Booster for Bitbucket Cloud",
             "plugin-basename": "ran-booster-bitbucket/ran-booster-bitbucket.php",
             "repository": "https://github.com/RocketsAreNostalgic/ran-booster-bitbucket",
             "update-uri": "https://github.com/RocketsAreNostalgic/ran-booster-bitbucket",

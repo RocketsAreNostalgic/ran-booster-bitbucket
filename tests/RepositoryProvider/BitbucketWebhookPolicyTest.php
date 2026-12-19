@@ -113,17 +113,6 @@ final class BitbucketWebhookPolicyTest extends TestCase {
 		);
 	}
 
-	public function test_legacy_global_constant_is_not_declared_or_read(): void {
-		$policy = new BitbucketWebhookPolicy();
-
-		self::assertSame( array(), $policy->get_constant_names() );
-		self::assertNull(
-			$policy->webhook_from_constants(
-				array( 'RAN_BOOSTER_BITBUCKET_WEBHOOK_SECRET' => self::SECRET )
-			)
-		);
-	}
-
 	public function test_repository_webhook_settings_url_targets_bitbucket_admin_webhooks(): void {
 		$policy = new BitbucketWebhookPolicy();
 

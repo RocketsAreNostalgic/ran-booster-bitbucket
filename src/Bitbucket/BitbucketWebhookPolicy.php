@@ -45,14 +45,6 @@ final readonly class BitbucketWebhookPolicy implements ProviderWebhookPolicy {
 		return $this->policy->normalize_webhook( $metadata, $secret );
 	}
 
-	public function get_constant_names(): array {
-		return $this->policy->get_constant_names();
-	}
-
-	public function webhook_from_constants( #[SensitiveParameter] array $constants ): ?array {
-		return $this->policy->webhook_from_constants( $constants );
-	}
-
 	public function authorize_webhook(
 		SignedWebhookVerification $verification,
 		string $repository_authority_id,

@@ -33,7 +33,7 @@ $ran_booster_bitbucket_support_url        = 'https://github.com/RocketsAreNostal
 			<span aria-hidden="true"> · </span>
 			<a href="<?php echo esc_url( $ran_booster_bitbucket_install_theme_url ); ?>"><?php esc_html_e( 'Install a theme', 'ran-booster-bitbucket' ); ?></a>
 		</p>
-		<p><?php esc_html_e( 'Published releases on Bitbucket Cloud use repository Downloads, which requires a Bitbucket Cloud Standard or Premium plan; Branch tracking works on Free plans. Upload one versioned ZIP named <repository-slug>-<version>.zip (or <repository-slug>-<tag>.zip) alongside the matching Git tag.', 'ran-booster-bitbucket' ); ?></p>
+		<p><?php esc_html_e( 'Published releases on Bitbucket Cloud use repository Downloads, which requires a Bitbucket Cloud Standard or Premium plan; Branch tracking works on Free plans. Upload one versioned ZIP named <repository-slug>-<version>.zip (or <repository-slug>-<tag>.zip) alongside the matching Git tag. Add Update URI: https://bitbucket.org/<workspace>/<repository> to the plugin or theme header so Booster can verify release ownership.', 'ran-booster-bitbucket' ); ?></p>
 		<p><?php esc_html_e( 'For configuration-managed installations, define RAN_BOOSTER_BB_TOKEN as an associative array containing workspace, email and token keys. Constants are an alternative credential source; do not duplicate the same credential in the administrator screen.', 'ran-booster-bitbucket' ); ?></p>
 
 		<h3><?php esc_html_e( 'Set up Push-to-Deploy manually', 'ran-booster-bitbucket' ); ?></h3>

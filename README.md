@@ -1,10 +1,10 @@
-# RAN Booster Bitbucket Cloud
+# RAN Booster for Bitbucket Cloud
 
 Archive preparation reports resolving and verified revision stages through the public
 progress handle. Core owns the enclosing check outcome; no local activity store
 or logging channel is added.
 
-RAN Booster Bitbucket Cloud is the free Bitbucket provider for RAN Booster. It
+RAN Booster for Bitbucket Cloud is the free Bitbucket provider for RAN Booster. It
 registers the `bb` provider and adds the Bitbucket settings tab through Provider
 API 17. The add-on requires Add-on API 18 and inserts its operational guide
 after Core's Bitbucket provider documentation.
@@ -101,4 +101,6 @@ signed URLs, release assets, or customer data in a public issue.
 
 ## License
 
-GPL-2.0-or-later. See [license.txt](license.txt) and [NOTICE.md](NOTICE.md).
+Licensed under [GPL-2.0-or-later](license.txt). That doesn't cover the Rockets Are Nostalgic™ and RAN Booster™ names and logos, which are our trademarks. [Notices](NOTICE.md) says more about them, and lists the credits.
+
+This is a third-party add-on. It isn't affiliated with or endorsed by Atlassian, which owns Bitbucket.

@@ -115,7 +115,6 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 					'draft'                 => false,
 					'prerelease'            => str_contains( $version, '-' ),
 					'publication_immutable' => false,
-					'provenance_verified'   => false,
 					'published_at'          => $matched[0]['created_on'],
 					'details_url'           => $details_url,
 					'expected_asset_names'  => array_map(

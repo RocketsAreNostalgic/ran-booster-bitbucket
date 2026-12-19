@@ -22,7 +22,7 @@ $plugin_file = WP_PLUGIN_DIR . '/ran-booster-bitbucket/ran-booster-bitbucket.php
 /** @var array<string, string> $plugin_data Installed headers are verified at the external WordPress boundary. */
 $plugin_data = get_plugin_data( $plugin_file, false, false );
 $expected    = array(
-	'Name'            => 'RAN Booster Bitbucket Cloud',
+	'Name'            => 'RAN Booster for Bitbucket Cloud',
 	'Version'         => $expected_version,
 	'UpdateURI'       => 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket',
 	'RequiresPlugins' => 'ran-booster',

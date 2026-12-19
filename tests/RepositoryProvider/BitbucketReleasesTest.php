@@ -133,7 +133,7 @@ final class BitbucketReleasesTest extends TestCase {
 
 		self::assertSame( 'v1.3.0-beta.1', $result['candidates'][0]['release_identity'] );
 		self::assertTrue( $result['candidates'][0]['prerelease'] );
-		self::assertFalse( $result['candidates'][0]['publication_immutable'] ?? null );
+		self::assertFalse( $result['candidates'][0]['publication_immutable'] );
 		self::assertSame( '2026-07-01T10:00:00Z', $result['candidates'][0]['published_at'] );
 		self::assertSame( 'my-plugin-v1.3.0-beta.1.zip@65432:2026-07-01T10:00:00Z', $result['candidates'][0]['artifact_identity'] ?? null );
 		self::assertArrayHasKey( 'artifact_sha256', $result['candidates'][0] );
@@ -141,7 +141,7 @@ final class BitbucketReleasesTest extends TestCase {
 
 		self::assertSame( 'v1.2.0', $result['candidates'][1]['release_identity'] );
 		self::assertFalse( $result['candidates'][1]['prerelease'] );
-		self::assertFalse( $result['candidates'][1]['publication_immutable'] ?? null );
+		self::assertFalse( $result['candidates'][1]['publication_immutable'] );
 		self::assertSame( '2026-06-18T15:58:37Z', $result['candidates'][1]['published_at'] );
 		self::assertSame( 'https://bitbucket.org/acme/my-plugin/src/v1.2.0', $result['candidates'][1]['details_url'] );
 		self::assertSame( array( 'my-plugin-1.2.0.zip' ), $result['candidates'][1]['expected_asset_names'] ?? null );

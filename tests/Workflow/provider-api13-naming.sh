@@ -35,7 +35,7 @@ $mapping = [
     ],
     'BitbucketWebhookPolicy' => [
         'get_provider', 'get_retained_headers', 'get_signature_header', 'normalize_webhook',
-        'get_constant_names', 'webhook_from_constants', 'authorize_webhook', 'repository_target_matches',
+        'authorize_webhook', 'repository_target_matches',
         'repository_webhook_settings_url',
     ],
 ];
@@ -90,10 +90,10 @@ foreach ($actual as &$names) {
 unset($names);
 ksort($expected);
 ksort($actual);
-if ($expected !== $actual || array_sum(array_map('count', $actual)) !== 37) {
+if ($expected !== $actual || array_sum(array_map('count', $actual)) !== 35) {
     throw new RuntimeException('Every API-13 declaration must reject its API-12 spelling: ' . json_encode($actual));
 }
-echo "Provider API-13 naming controls passed: maintained product declarations comply; all 37 reverted declarations are blocking errors.\n";
+echo "Provider API-13 naming controls passed: maintained product declarations comply; all 35 reverted declarations are blocking errors.\n";
 PHP
 
 # Qualify the same whole-maintained-PHP profile through its actual Composer commands.

@@ -1,4 +1,4 @@
-=== RAN Booster Bitbucket Cloud ===
+=== RAN Booster for Bitbucket Cloud ===
 Contributors: rocketsarenostalgic
 Tags: git, deploy, deployment, bitbucket
 Requires at least: 7.0
@@ -10,7 +10,7 @@ Stable tag: 0.1.0-beta.23
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Bitbucket Cloud provider and operational guide for the coordinated RAN Booster Add-on API 18 generation.
+Bitbucket Cloud support for RAN Booster, by Rockets Are Nostalgic.
 
 == Description ==
 
@@ -53,6 +53,8 @@ Use the GitHub issue tracker for ordinary support. Follow the repository's
 security policy for vulnerabilities. Never post credentials, webhook secrets,
 signed URLs, release assets, customer data or vulnerability details in a
 public issue.
+
+Notices and trademarks: https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/blob/main/NOTICE.md
 
 == Changelog ==
 
