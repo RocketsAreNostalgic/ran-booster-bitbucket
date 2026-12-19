@@ -4,13 +4,13 @@ This repository is a dependent RAN Booster add-on, not a standalone plugin.
 
 ## Runtime contract
 
-- RAN Booster is required. This add-on supports exactly Provider API `16` and the official-suite Add-on API `18` generation, WordPress 7.0+, and PHP 8.3+; PHP 8.4 is recommended, not required.
-- The exact tag, tag-target commit, and archive-source commit in `extra.ran-booster-core-certification` identify the immutable beta.55 Core release used for API 16 released-host qualification. It is not a second runtime version gate: if Core keeps the same published Provider API 16 / Add-on API 18 generation, the add-on must rely on that public compatibility contract rather than infer a private minimum version from unchanged interfaces.
-- Provider API `16` supplies bounded activity progress through ArchiveRequest. Diagnostics retain bounded typed results; do not add a general logging channel or local fallback.
+- RAN Booster is required. This add-on supports exactly Provider API `17` and the official-suite Add-on API `18` generation, WordPress 7.0+, and PHP 8.3+; PHP 8.4 is recommended, not required.
+- The exact tag, tag-target commit, and archive-source commit in `extra.ran-booster-core-certification` identify the immutable Core release used for released-host qualification. It is not a second runtime version gate: if Core keeps the same published Provider API 17 / Add-on API 18 generation, the add-on must rely on that public compatibility contract rather than infer a private minimum version from unchanged interfaces.
+- Provider API `17` supplies bounded activity progress through ArchiveRequest and optional host-protocol published releases via `RepositoryReleaseSupport` (implemented over Bitbucket Cloud Tags + Downloads). Diagnostics retain bounded typed results; do not add a general logging channel or local fallback.
 - Bitbucket does not claim the optional `RepositoryWebhookLifecycle` capability. Keep its existing provider behavior unchanged until a separately reviewed provider implementation proves those operations.
 - On a missing or incompatible Core, register no provider, make no remote calls, and render only the safe administrator compatibility notice.
 - The add-on may intentionally use public RAN Booster runtime classes through Core's shipped production autoloader after the runtime API guard. Do not vendor, copy, or ship RAN Booster production or test code.
-- Do not read Core sidecar paths, persist credentials, assume deployment authority, or reach into Core container/storage internals. Provider credentials arrive only through `ProviderCredentialStore`; authenticated delivery diagnostics and webhook-profile presence checks use only the provider-bound `AuthenticatedWebhookDeliveryEvidenceReader` supplied by Provider API 16 registration.
+- Do not read Core sidecar paths, persist credentials, assume deployment authority, or reach into Core container/storage internals. Provider credentials arrive only through `ProviderCredentialStore`; authenticated delivery diagnostics and webhook-profile presence checks use only the provider-bound `AuthenticatedWebhookDeliveryEvidenceReader` supplied by Provider API 17 registration.
 - The add-on owns one non-interactive guide at
   `ran_booster_documentation_sections_after_provider_bb`. It receives only the
   canonical documentation URL and administration scope, imports no Core
@@ -69,7 +69,7 @@ the existing webhook success/failure cases preserve the fixture exercise.
 PHPCS/PHPCBF and the suppression inventory include the existing HTTP `.stub`
 contract too. Its sole prefix exception is the exact `wp_remote_get` declaration,
 whose foreign identity is required by PHPStan. The adjacent-declaration and broad
-annotation controls protect that boundary. All 53 maintained PHP-bearing files
+annotation controls protect that boundary. All 56 maintained PHP-bearing files
 are now selected by both analysis and standards; accepted exception disposition
 remains separate from mechanical gate success.
 

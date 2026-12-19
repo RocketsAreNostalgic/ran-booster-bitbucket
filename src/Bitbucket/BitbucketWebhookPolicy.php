@@ -4,67 +4,45 @@ declare(strict_types=1);
 
 namespace RAN\Booster\Bitbucket;
 
+use InvalidArgumentException;
 use RAN\RepositoryProvider\ProviderCode;
 use RAN\RepositoryProvider\ProviderWebhookPolicy;
 use RAN\RepositoryProvider\SignedWebhookVerification;
-use RuntimeException;
+use RAN\RepositoryProvider\Support\StandardWebhookPolicy;
 use SensitiveParameter;
 
+/**
+ * Bitbucket Cloud webhook secret and signature-authorization policy backed by Core's StandardWebhookPolicy.
+ */
 final readonly class BitbucketWebhookPolicy implements ProviderWebhookPolicy {
 
-	public function get_provider(): ProviderCode {
-		return ProviderCode::parse( 'bb' );
-	}
+	private StandardWebhookPolicy $policy;
 
-	public function get_retained_headers(): array {
-		return array( 'x-event-key', 'x-request-uuid', 'x-hub-signature' );
-	}
-
-	public function get_signature_header(): string {
-		return 'x-hub-signature';
-	}
-
-	public function normalize_webhook( array $metadata, #[SensitiveParameter] mixed $secret ): array {
-		$label        = $this->required_string( $metadata['label'] ?? null, 'Webhook secret label' );
-		$scope        = $this->required_string( $metadata['scope'] ?? null, 'Webhook secret scope' );
-		$target       = isset( $metadata['target'] ) && is_string( $metadata['target'] )
-			? trim( $metadata['target'], " \t\n\r\0\x0B/" )
-			: '';
-		$secret       = $this->required_secret( $secret );
-		$authority_id = isset( $metadata['authority_id'] ) && is_string( $metadata['authority_id'] )
-			? trim( $metadata['authority_id'] )
-			: '';
-
-		if ( ! in_array( $scope, array( 'owner', 'repository' ), true ) ) {
-			throw new RuntimeException( 'Webhook secret scope is not supported by this provider.' );
-		}
-
-		if ( 'owner' === $scope && ! $this->is_workspace( $target ) ) {
-			throw new RuntimeException( 'Workspace-scoped webhook secrets require a valid provider workspace.' );
-		} elseif ( 'repository' === $scope && ! $this->is_repository( $target ) ) {
-			throw new RuntimeException( 'Repository-scoped webhook secrets require a workspace/repository target.' );
-		}
-		if ( 'owner' === $scope ) {
-			$authority_id = '';
-		} elseif ( '' === $authority_id || strlen( $authority_id ) > 191 || 1 === preg_match( '/[\x00-\x1F\x7F]/', $authority_id ) ) {
-			throw new RuntimeException( 'Repository-scoped webhook secrets require a stable repository identity.' );
-		}
-
-		return array(
-			'label'        => $label,
-			'scope'        => $scope,
-			'target'       => $target,
-			'authority_id' => $authority_id,
-			'secret'       => $secret,
+	public function __construct() {
+		$this->policy = new StandardWebhookPolicy(
+			provider: ProviderCode::parse( 'bb' ),
+			retained_headers: array( 'x-event-key', 'x-request-uuid', 'x-hub-signature' ),
+			signature_header: 'x-hub-signature',
+			is_valid_repository: static fn ( string $locator ): bool => self::is_repository( $locator ),
+			is_valid_owner: static fn ( string $workspace ): bool => self::is_workspace( $workspace ),
+			settings_url: static fn ( string $locator ): string => self::build_settings_url( $locator )
 		);
 	}
 
-	public function get_constant_names(): array {
-		return array();
+	public function get_provider(): ProviderCode {
+		return $this->policy->get_provider();
 	}
 
-	public function webhook_from_constants( #[SensitiveParameter] array $constants ): ?array {
-		return null;
+	public function get_retained_headers(): array {
+		return $this->policy->get_retained_headers();
+	}
+
+	public function get_signature_header(): string {
+		return $this->policy->get_signature_header();
+	}
+
+	public function normalize_webhook( array $metadata, #[SensitiveParameter] mixed $secret ): array {
+		return $this->policy->normalize_webhook( $metadata, $secret );
 	}
 
 	public function authorize_webhook(
@@ -72,32 +50,18 @@ final readonly class BitbucketWebhookPolicy implements ProviderWebhookPolicy {
 		string $repository_authority_id,
 		string $repository
 	): bool {
-		if ( '' === $repository_authority_id || ! $verification->get_provider()->equals( $this->get_provider() ) ) {
-			return false;
-		}
-
-		$repository = strtolower( trim( $repository, '/' ) );
-		$workspace  = explode( '/', $repository, 2 )[0];
-		foreach ( $verification->get_profiles() as $profile ) {
-			$scope  = strtolower( trim( $profile['scope'] ) );
-			$target = strtolower( trim( $profile['target'], " \t\n\r\0\x0B/" ) );
-			if ( ( 'owner' === $scope && '' !== $target && $target === $workspace )
-				|| ( 'repository' === $scope
-					&& '' !== $profile['authority_id']
-					&& hash_equals( $profile['authority_id'], $repository_authority_id ) )
-			) {
-				return true;
-			}
-		}
-
-		return false;
+		return $this->policy->authorize_webhook( $verification, $repository_authority_id, $repository );
 	}
 
 	public function repository_target_matches( string $target, string $repository_locator ): bool {
-		return 0 === strcasecmp( trim( $target, '/' ), trim( $repository_locator, '/' ) );
+		return $this->policy->repository_target_matches( $target, $repository_locator );
 	}
 
 	public function repository_webhook_settings_url( string $locator ): string {
+		return self::build_settings_url( $locator );
+	}
+
+	private static function build_settings_url( string $locator ): string {
 		$coordinates = BitbucketRepositoryCoordinates::from_full_name( $locator );
 
 		return 'https://bitbucket.org/'
@@ -107,44 +71,16 @@ final readonly class BitbucketWebhookPolicy implements ProviderWebhookPolicy {
 			. '/admin/webhooks';
 	}
 
-	private function assert_secret( #[SensitiveParameter] string $secret ): void {
-		if ( strlen( $secret ) < 32 || strlen( $secret ) > 512 || 1 === preg_match( '/[\x00-\x1F\x7F]/', $secret ) ) {
-			throw new RuntimeException( 'Webhook secrets must contain 32 to 512 bytes without control characters.' );
-		}
-	}
-
-	private function required_secret( #[SensitiveParameter] mixed $secret ): string {
-		if ( ! is_string( $secret ) ) {
-			throw new RuntimeException( 'Webhook secret must be a string.' );
-		}
-
-		$this->assert_secret( $secret );
-
-		return $secret;
-	}
-
-	private function required_string( mixed $value, string $name ): string {
-		if ( ! is_string( $value ) || '' === trim( $value ) ) {
-			throw new RuntimeException( $name . ' must be a non-empty string.' );
-		}
-
-		return trim( $value );
-	}
-
-	private function is_workspace( string $workspace ): bool {
+	private static function is_workspace( string $workspace ): bool {
 		return 1 === preg_match( '/\A[A-Za-z0-9](?:[A-Za-z0-9_-]{0,62}[A-Za-z0-9])?\z/D', $workspace );
 	}
 
-	private function is_repository( string $repository ): bool {
-		if ( 1 !== substr_count( $repository, '/' ) ) {
+	private static function is_repository( string $repository ): bool {
+		try {
+			BitbucketRepositoryCoordinates::from_full_name( $repository );
+			return true;
+		} catch ( InvalidArgumentException ) {
 			return false;
 		}
-
-		list($workspace, $name) = explode( '/', $repository, 2 );
-
-		return $this->is_workspace( $workspace )
-			&& '.' !== $name
-			&& '..' !== $name
-			&& 1 === preg_match( '/\A[A-Za-z0-9_.-]{1,100}\z/D', $name );
 	}
 }

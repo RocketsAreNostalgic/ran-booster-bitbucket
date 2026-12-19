@@ -1,0 +1,639 @@
+<?php
+
+declare(strict_types=1);
+
+namespace RAN\Booster\Bitbucket\Tests\RepositoryProvider;
+
+require_once __DIR__ . '/BitbucketCredentialValidatorWordPressFunctions.php';
+require_once __DIR__ . '/BitbucketRepositoryBrowserSecretsStub.php';
+
+use InvalidArgumentException;
+use PHPUnit\Framework\TestCase;
+use RAN\Booster\Bitbucket\BitbucketApiClient;
+use RAN\Booster\Bitbucket\BitbucketCredentialLoader;
+use RAN\Booster\Bitbucket\BitbucketReleases;
+use RAN\RepositoryProvider\ProviderRequestFailed;
+use RAN\RepositoryProvider\RepositoryReference;
+use RAN\RepositoryProvider\RepositoryReleaseRejected;
+use RAN\RepositoryProvider\Support\OperationRefused;
+
+final class BitbucketReleasesTest extends TestCase {
+
+	private const EMAIL           = 'deploy@example.test';
+	private const TOKEN           = 'bitbucket-releases-token-canary';
+	private const REPOSITORY_UUID = '{bb-repo-uuid-0001}';
+	private const COMMIT          = '0123456789abcdef0123456789abcdef01234567';
+
+	// phpcs:ignore RANOwnedMethods.NamingConventions.ValidMethodName.NotSnakeCase -- Preserve the PHPUnit lifecycle override signature.
+	protected function setUp(): void {
+		parent::setUp();
+		$this->queue( array() );
+	}
+
+	public function test_expected_update_uri_and_query_free_release_details_url(): void {
+		$releases   = $this->releases();
+		$repository = new RepositoryReference( 'acme-team/my.plugin', self::REPOSITORY_UUID, false, null );
+
+		self::assertSame(
+			'https://bitbucket.org/acme-team/my.plugin',
+			$releases->expected_update_uri( $repository )
+		);
+		self::assertSame(
+			'https://bitbucket.org/acme-team/my.plugin/src/v1.2.3-beta.1',
+			$releases->release_details_url( $repository, 'v1.2.3-beta.1' )
+		);
+		self::assertStringNotContainsString( '?', $releases->release_details_url( $repository, 'v1.2.3' ) );
+		self::assertSame( '', $releases->expected_update_uri( new RepositoryReference( 'invalid', null, false, null ) ) );
+		self::assertSame( '', $releases->release_details_url( $repository, "v1.0.0\n" ) );
+		self::assertSame( '', $releases->release_details_url( $repository, '../../other-workspace/repo' ) );
+		self::assertSame( '', $releases->release_details_url( $repository, 'v1.0.0/' ) );
+	}
+
+	public function test_list_releases_matches_versioned_slug_downloads_normalizes_timestamps_and_emits_asset_binding(): void {
+		$this->queue(
+			array(
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(
+								array(
+									'name'       => 'my-plugin-1.2.0.zip',
+									'size'       => 54321,
+									'created_on' => '2026-06-18T17:58:37.550+02:00',
+								),
+								array(
+									'name'       => 'my-plugin-v1.3.0-beta.1.zip',
+									'size'       => 65432,
+									'created_on' => '2026-07-01T10:00:00+00:00',
+								),
+								array(
+									'name'       => 'my-plugin.zip',
+									'size'       => 11111,
+									'created_on' => '2026-07-02T10:00:00+00:00',
+								),
+								array(
+									'name'       => 'other-plugin-1.2.0.zip',
+									'size'       => 22222,
+									'created_on' => '2026-07-02T10:00:00+00:00',
+								),
+							),
+						)
+					)
+				),
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(
+								array(
+									'name'   => 'v1.3.0-beta.1',
+									'target' => array(
+										'hash' => self::COMMIT,
+										'date' => '2026-07-01T09:55:00+00:00',
+									),
+								),
+								array(
+									'name'   => 'v1.2.0',
+									'target' => array(
+										'hash' => self::COMMIT,
+										'date' => '2026-06-18T15:50:00+00:00',
+									),
+								),
+								array(
+									'name'   => 'v1.1.0',
+									'target' => array(
+										'hash' => self::COMMIT,
+										'date' => '2026-05-01T00:00:00+00:00',
+									),
+								),
+								array(
+									'name'   => 'not-semver',
+									'target' => array(
+										'hash' => self::COMMIT,
+										'date' => '2026-05-01T00:00:00+00:00',
+									),
+								),
+							),
+						)
+					)
+				),
+			)
+		);
+
+		$result = $this->releases()->list_releases(
+			new RepositoryReference( 'acme/my-plugin', self::REPOSITORY_UUID, false, null ),
+			array(),
+			true
+		);
+
+		self::assertFalse( $result['not_modified'] ?? null );
+		self::assertFalse( $result['search_exhausted'] ?? null );
+		self::assertCount( 2, $result['candidates'] );
+
+		self::assertSame( 'v1.3.0-beta.1', $result['candidates'][0]['release_identity'] );
+		self::assertTrue( $result['candidates'][0]['prerelease'] );
+		self::assertFalse( $result['candidates'][0]['publication_immutable'] );
+		self::assertSame( '2026-07-01T10:00:00Z', $result['candidates'][0]['published_at'] );
+		self::assertSame( 'my-plugin-v1.3.0-beta.1.zip@65432:2026-07-01T10:00:00Z', $result['candidates'][0]['artifact_identity'] ?? null );
+		self::assertArrayHasKey( 'artifact_sha256', $result['candidates'][0] );
+		self::assertNull( $result['candidates'][0]['artifact_sha256'] ?? null );
+
+		self::assertSame( 'v1.2.0', $result['candidates'][1]['release_identity'] );
+		self::assertFalse( $result['candidates'][1]['prerelease'] );
+		self::assertFalse( $result['candidates'][1]['publication_immutable'] );
+		self::assertSame( '2026-06-18T15:58:37Z', $result['candidates'][1]['published_at'] );
+		self::assertSame( 'https://bitbucket.org/acme/my-plugin/src/v1.2.0', $result['candidates'][1]['details_url'] );
+		self::assertSame( array( 'my-plugin-1.2.0.zip' ), $result['candidates'][1]['expected_asset_names'] ?? null );
+		self::assertSame( 'my-plugin-1.2.0.zip@54321:2026-06-18T15:58:37Z', $result['candidates'][1]['artifact_identity'] ?? null );
+		self::assertArrayHasKey( 'artifact_sha256', $result['candidates'][1] );
+		self::assertNull( $result['candidates'][1]['artifact_sha256'] ?? null );
+	}
+
+	public function test_http_402_html_on_downloads_maps_to_plan_feature_unavailable_without_json_decoding(): void {
+		$this->queue(
+			array(
+				$this->response( 402, '<html><body><h1>Payment Required</h1><p>Downloads require a Standard or Premium plan.</p></body></html>' ),
+			)
+		);
+
+		try {
+			$this->releases()->list_releases(
+				new RepositoryReference( 'acme/my-plugin', self::REPOSITORY_UUID, false, null )
+			);
+			self::fail( 'Expected HTTP 402 on /downloads to throw ProviderRequestFailed.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'plan_feature_unavailable', $exception->failure->reason );
+			self::assertSame( 402, $exception->failure->http_status );
+		}
+
+		// Only 1 request (/downloads) was made; /refs/tags was skipped.
+		self::assertCount( 1, $this->requests() );
+	}
+
+	public function test_resolve_release_verifies_uuid_emits_honest_assurance_and_hop1_basic_authorizer(): void {
+		$this->queue(
+			array(
+				$this->response( 200, $this->tag_body( 'v2.0.0', self::COMMIT, 'acme/my-plugin', self::REPOSITORY_UUID ) ),
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(
+								array(
+									'name'       => 'my-plugin-2.0.0.zip',
+									'size'       => 102400,
+									'created_on' => '2026-08-10T12:30:00.123456+00:00',
+								),
+							),
+						)
+					)
+				),
+			)
+		);
+
+		$repository = new RepositoryReference( 'acme/my-plugin', self::REPOSITORY_UUID, true, 'profile' );
+		$resolved   = $this->releases( $this->secrets() )->resolve_release( $repository, 'v2.0.0', 'v2.0.0' );
+
+		self::assertSame( self::REPOSITORY_UUID, $resolved['repository_identity'] );
+		self::assertSame( 'v2.0.0', $resolved['release_identity'] );
+		self::assertSame( 'v2.0.0', $resolved['tag'] );
+		self::assertFalse( $resolved['draft'] ?? null );
+		self::assertFalse( $resolved['prerelease'] );
+		self::assertSame( 'https://bitbucket.org/acme/my-plugin/src/v2.0.0', $resolved['details_url'] );
+		self::assertSame( self::COMMIT, $resolved['commit_identity'] );
+		self::assertSame( 'my-plugin-2.0.0.zip', $resolved['artifact_filename'] );
+		self::assertSame( 'my-plugin-2.0.0.zip@102400:2026-08-10T12:30:00Z', $resolved['artifact_identity'] );
+		self::assertSame( 102400, $resolved['artifact_size'] );
+		self::assertNull( $resolved['artifact_sha256'] );
+		self::assertSame(
+			array(
+				'exact_artifact_identity'       => true,
+				'exact_commit_identity'         => false,
+				'exact_reacquisition_supported' => true,
+				'exact_release_identity'        => true,
+				'provenance_verified'           => false,
+				'publication_immutable'         => false,
+				'repository_identity_stable'    => true,
+				'trusted_digest_source'         => false,
+			),
+			$resolved['assurance_facts']
+		);
+		self::assertSame(
+			'https://api.bitbucket.org/2.0/repositories/acme/my-plugin/downloads/my-plugin-2.0.0.zip',
+			$resolved['download']['url']
+		);
+		self::assertSame( array( 'https://api.bitbucket.org' ), $resolved['download']['allowed_origins'] );
+		self::assertIsCallable( $resolved['download']['authorize'] ?? null );
+
+		$auth_headers = ( $resolved['download']['authorize'] )( $resolved['download']['url'] );
+		self::assertSame(
+			array(
+				// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Assert the HTTP Basic wire value required by Bitbucket.
+				'Authorization' => 'Basic ' . base64_encode( self::EMAIL . ':' . self::TOKEN ),
+			),
+			$auth_headers
+		);
+	}
+
+	public function test_in_place_download_overwrite_changes_artifact_identity(): void {
+		$repository = new RepositoryReference( 'acme/my-plugin', self::REPOSITORY_UUID, false, null );
+
+		$this->queue(
+			array(
+				$this->response( 200, $this->tag_body( 'v2.0.0', self::COMMIT, 'acme/my-plugin', self::REPOSITORY_UUID ) ),
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(
+								array(
+									'name'       => 'my-plugin-2.0.0.zip',
+									'size'       => 102400,
+									'created_on' => '2026-08-10T12:30:00+00:00',
+								),
+							),
+						)
+					)
+				),
+				$this->response( 200, $this->tag_body( 'v2.0.0', self::COMMIT, 'acme/my-plugin', self::REPOSITORY_UUID ) ),
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(
+								array(
+									'name'       => 'my-plugin-2.0.0.zip',
+									'size'       => 102400,
+									'created_on' => '2026-08-10T12:35:00+00:00',
+								),
+							),
+						)
+					)
+				),
+			)
+		);
+
+		$releases = $this->releases();
+		$first    = $releases->resolve_release( $repository, 'v2.0.0', 'v2.0.0' );
+		$second   = $releases->resolve_release( $repository, 'v2.0.0', 'v2.0.0' );
+
+		self::assertNotSame( $first['artifact_identity'], $second['artifact_identity'] );
+	}
+
+	public function test_resolve_release_rejects_unversioned_slug_zip_and_ambiguous_duplicates(): void {
+		$repository = new RepositoryReference( 'acme/my-plugin', self::REPOSITORY_UUID, false, null );
+
+		$this->queue(
+			array(
+				$this->response( 200, $this->tag_body( 'v2.0.0', self::COMMIT, 'acme/my-plugin', self::REPOSITORY_UUID ) ),
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(
+								array(
+									'name'       => 'my-plugin.zip',
+									'size'       => 102400,
+									'created_on' => '2026-08-10T12:30:00+00:00',
+								),
+							),
+						)
+					)
+				),
+			)
+		);
+
+		try {
+			$this->releases()->resolve_release( $repository, 'v2.0.0', 'v2.0.0' );
+			self::fail( 'Expected unversioned slug ZIP to be rejected as ambiguous.' );
+		} catch ( RepositoryReleaseRejected $exception ) {
+			self::assertSame( 'package_asset_ambiguous', $exception->primary_reason() );
+		}
+
+		$this->queue(
+			array(
+				$this->response( 200, $this->tag_body( 'v2.0.0', self::COMMIT, 'acme/my-plugin', self::REPOSITORY_UUID ) ),
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(
+								array(
+									'name'       => 'my-plugin-2.0.0.zip',
+									'size'       => 102400,
+									'created_on' => '2026-08-10T12:30:00+00:00',
+								),
+								array(
+									'name'       => 'my-plugin-v2.0.0.zip',
+									'size'       => 102400,
+									'created_on' => '2026-08-10T12:30:00+00:00',
+								),
+							),
+						)
+					)
+				),
+			)
+		);
+
+		try {
+			$this->releases()->resolve_release( $repository, 'v2.0.0', 'v2.0.0' );
+			self::fail( 'Expected duplicate matching ZIPs to be rejected as ambiguous.' );
+		} catch ( RepositoryReleaseRejected $exception ) {
+			self::assertSame( 'package_asset_ambiguous', $exception->primary_reason() );
+		}
+
+		$this->queue(
+			array(
+				$this->response( 200, $this->tag_body( 'v2.0.0', self::COMMIT, 'acme/my-plugin', self::REPOSITORY_UUID ) ),
+				$this->response( 200, $this->json( array( 'values' => array() ) ) ),
+			)
+		);
+
+		try {
+			$this->releases()->resolve_release( $repository, 'v2.0.0', 'v2.0.0' );
+			self::fail( 'Expected missing ZIP to be rejected as package_asset_missing.' );
+		} catch ( RepositoryReleaseRejected $exception ) {
+			self::assertSame( 'package_asset_missing', $exception->primary_reason() );
+		}
+	}
+
+	public function test_resolve_release_detects_uuid_change_missing_tag_and_operation_guard(): void {
+		$repository = new RepositoryReference( 'acme/my-plugin', self::REPOSITORY_UUID, false, null );
+
+		// UUID mismatch.
+		$this->queue(
+			array(
+				$this->response( 200, $this->tag_body( 'v2.0.0', self::COMMIT, 'acme/my-plugin', '{different-uuid}' ) ),
+			)
+		);
+		try {
+			$this->releases()->resolve_release( $repository, 'v2.0.0' );
+			self::fail( 'Expected repository UUID mismatch to fail.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'repository_identity_changed', $exception->failure->reason );
+		}
+
+		// Missing tag after confirming repository exists.
+		$this->queue(
+			array(
+				$this->response( 404, '{"type":"error"}' ),
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'uuid'      => self::REPOSITORY_UUID,
+							'full_name' => 'acme/my-plugin',
+						)
+					)
+				),
+			)
+		);
+		try {
+			$this->releases()->resolve_release( $repository, 'v9.9.9' );
+			self::fail( 'Expected missing tag to fail with ref_not_found.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'ref_not_found', $exception->failure->reason );
+			self::assertSame( 404, $exception->failure->http_status );
+		}
+
+		// Missing repository UUID on reference fails closed.
+		$missing_uuid_rejected = false;
+		try {
+			$this->releases()->resolve_release( new RepositoryReference( 'acme/my-plugin', null, false, null ), 'v2.0.0' );
+		} catch ( InvalidArgumentException ) {
+			$missing_uuid_rejected = true;
+		}
+		self::assertTrue( $missing_uuid_rejected );
+
+		// Operation guard refusal.
+		$guarded = new BitbucketReleases(
+			new BitbucketCredentialLoader( new BitbucketProviderCredentialStore( $this->secrets() ) ),
+			new BitbucketApiClient(),
+			static fn (): bool => false
+		);
+		$this->expectException( OperationRefused::class );
+		$guarded->list_releases( $repository );
+	}
+
+	public function test_list_releases_paginates_skips_impossible_calendar_dates_and_marks_search_exhausted(): void {
+		$repository = new RepositoryReference( 'acme/my-plugin', self::REPOSITORY_UUID, false, null );
+		$responses  = array(
+			// Downloads page 1: impossible calendar date is skipped; next points to page 2.
+			$this->response(
+				200,
+				$this->json(
+					array(
+						'values' => array(
+							array(
+								'name'       => 'my-plugin-1.9.0.zip',
+								'size'       => 1024,
+								'created_on' => '2026-02-30T12:00:00Z',
+							),
+						),
+						'next'   => 'https://api.bitbucket.org/2.0/repositories/acme/my-plugin/downloads?page=2',
+					)
+				)
+			),
+			// Downloads page 2: valid archive.
+			$this->response(
+				200,
+				$this->json(
+					array(
+						'values' => array(
+							array(
+								'name'       => 'my-plugin-2.0.0.zip',
+								'size'       => 2048,
+								'created_on' => '2026-04-12T10:00:00Z',
+							),
+						),
+					)
+				)
+			),
+		);
+		// Five tag pages with trailing next URL trigger bounded search_exhausted.
+		for ( $page = 1; $page <= 5; $page++ ) {
+			$responses[] = $this->response(
+				200,
+				$this->json(
+					array(
+						'values' => 1 === $page
+							? array(
+								array( 'name' => 'v1.9.0' ),
+								array( 'name' => 'v2.0.0' ),
+							)
+							: array(),
+						'next'   => 'https://api.bitbucket.org/2.0/repositories/acme/my-plugin/refs/tags?page=' . ( $page + 1 ),
+					)
+				)
+			);
+		}
+		$this->queue( $responses );
+
+		$result = $this->releases()->list_releases( $repository, array(), true );
+
+		self::assertTrue( $result['search_exhausted'] ?? null );
+		self::assertCount( 1, $result['candidates'] );
+		self::assertSame( 'v2.0.0', $result['candidates'][0]['tag'] );
+		self::assertSame( 'my-plugin-2.0.0.zip@2048:2026-04-12T10:00:00Z', $result['candidates'][0]['artifact_identity'] ?? null );
+
+		// Off-path next cursor fails closed as response_invalid.
+		$this->queue(
+			array(
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(),
+							'next'   => 'https://api.bitbucket.org/2.0/repositories/other/repo/downloads?page=2',
+						)
+					)
+				),
+			)
+		);
+		try {
+			$this->releases()->list_releases( $repository );
+			self::fail( 'Expected off-path next cursor to fail closed.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'response_invalid', $exception->failure->reason );
+		}
+
+		// Off-origin next cursor with matching path also fails closed as response_invalid (not transport_other).
+		$this->queue(
+			array(
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(),
+							'next'   => 'https://evil.test/2.0/repositories/acme/my-plugin/downloads?page=2',
+						)
+					)
+				),
+			)
+		);
+		try {
+			$this->releases()->list_releases( $repository );
+			self::fail( 'Expected off-origin next cursor to fail closed.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'response_invalid', $exception->failure->reason );
+		}
+	}
+
+	public function test_two_part_wordpress_tags_normalize_and_reject_uppercase_v_prefix(): void {
+		$repository = new RepositoryReference( 'acme/my-plugin', self::REPOSITORY_UUID, false, null );
+		$this->queue(
+			array(
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(
+								array(
+									'name'       => 'my-plugin-1.2.zip',
+									'size'       => 1234,
+									'created_on' => '2026-04-12T10:00:00Z',
+								),
+								array(
+									'name'       => 'my-plugin-1.3.0.zip',
+									'size'       => 2345,
+									'created_on' => '2026-04-13T10:00:00Z',
+								),
+							),
+						)
+					)
+				),
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(
+								array( 'name' => 'v1.2' ),
+								array( 'name' => 'V1.3.0' ),
+							),
+						)
+					)
+				),
+			)
+		);
+
+		$result = $this->releases()->list_releases( $repository, array(), true );
+
+		self::assertCount( 1, $result['candidates'] );
+		self::assertSame( 'v1.2', $result['candidates'][0]['tag'] );
+		self::assertSame( '1.2.0', $result['candidates'][0]['version'] ?? null );
+		self::assertSame( 'my-plugin-1.2.zip@1234:2026-04-12T10:00:00Z', $result['candidates'][0]['artifact_identity'] ?? null );
+
+		// Uppercase V tag is rejected fail-closed by resolve_release without HTTP calls.
+		$this->queue( array() );
+		try {
+			$this->releases()->resolve_release( $repository, 'V1.3.0' );
+			self::fail( 'Expected uppercase V tag to be rejected as release_invalid.' );
+		} catch ( RepositoryReleaseRejected $exception ) {
+			self::assertSame( 'release_invalid', $exception->primary_reason() );
+		}
+		self::assertSame( array(), $this->requests() );
+	}
+
+	private function releases( ?BitbucketRepositoryBrowserSecretsStub $secrets = null ): BitbucketReleases {
+		return new BitbucketReleases(
+			new BitbucketCredentialLoader( new BitbucketProviderCredentialStore( $secrets ?? $this->secrets() ) ),
+			new BitbucketApiClient()
+		);
+	}
+
+	private function secrets(): BitbucketRepositoryBrowserSecretsStub {
+		return new BitbucketRepositoryBrowserSecretsStub(
+			array(
+				'profile' => array(
+					'provider'      => 'bb',
+					'kind'          => 'api-token',
+					'configuration' => array(
+						'workspace' => 'acme',
+						'email'     => self::EMAIL,
+					),
+					'secret'        => self::TOKEN,
+				),
+			)
+		);
+	}
+
+	private function tag_body( string $name, string $hash, string $full_name, string $uuid ): string {
+		return $this->json(
+			array(
+				'name'   => $name,
+				'target' => array(
+					'hash'       => $hash,
+					'repository' => array(
+						'uuid'      => $uuid,
+						'full_name' => $full_name,
+					),
+				),
+			)
+		);
+	}
+
+	/** @param array<string, mixed> $value */
+	private function json( array $value ): string {
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- Deterministic JSON fixture encoding outside WordPress runtime.
+		return json_encode( $value, JSON_THROW_ON_ERROR );
+	}
+
+	/** @return array<string, mixed> */
+	private function response( int $status, string $body ): array {
+		return array(
+			'response' => array( 'code' => $status ),
+			'body'     => $body,
+		);
+	}
+
+	/** @param list<mixed> $responses */
+	private function queue( array $responses ): void {
+		\RAN\Booster\Bitbucket\bitbucket_repository_http_queue( $responses );
+	}
+
+	/** @return list<array{url: string, arguments: array<string, mixed>}> */
+	private function requests(): array {
+		return \RAN\Booster\Bitbucket\bitbucket_credential_validation_http_requests();
+	}
+}

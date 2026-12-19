@@ -22,7 +22,7 @@ $plugin_file = WP_PLUGIN_DIR . '/ran-booster-bitbucket/ran-booster-bitbucket.php
 /** @var array<string, string> $plugin_data Installed headers are verified at the external WordPress boundary. */
 $plugin_data = get_plugin_data( $plugin_file, false, false );
 $expected    = array(
-	'Name'            => 'RAN Booster Bitbucket Cloud',
+	'Name'            => 'RAN Booster for Bitbucket Cloud',
 	'Version'         => $expected_version,
 	'UpdateURI'       => 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket',
 	'RequiresPlugins' => 'ran-booster',
@@ -45,7 +45,7 @@ if ( false === $addon || false === $core
 	throw new RuntimeException( 'The installed plugins did not load in the requested order.' );
 }
 
-if ( ! defined( 'RAN_BOOSTER_PROVIDER_API_VERSION' ) || 16 !== RAN_BOOSTER_PROVIDER_API_VERSION
+if ( ! defined( 'RAN_BOOSTER_PROVIDER_API_VERSION' ) || 17 !== RAN_BOOSTER_PROVIDER_API_VERSION
 	|| ! defined( 'RAN_BOOSTER_ADDON_API_VERSION' ) || 18 !== RAN_BOOSTER_ADDON_API_VERSION
 	|| ! interface_exists( RAN\RepositoryProvider\AuthenticatedWebhookDeliveryEvidenceReader::class )
 	|| ! class_exists( RAN\RepositoryProvider\ProviderRegistrationContext::class )
@@ -127,7 +127,7 @@ if ( 1 !== count( array_filter( $providers, static fn( string $code ): bool => '
 $provider = $registry->get( 'bb' );
 $metadata = $provider->get_metadata();
 if ( 'bb' !== $metadata->code->value
-	|| $provider instanceof RAN\RepositoryProvider\RepositoryReleaseSupport
+	|| ! $provider instanceof RAN\RepositoryProvider\RepositoryReleaseSupport
 	|| $provider instanceof RAN\RepositoryProvider\RepositoryWebhookLifecycle
 ) {
 	throw new RuntimeException( 'The installed Bitbucket provider capability contract is invalid.' );
@@ -142,7 +142,7 @@ if ( ! $metadata->extension instanceof RAN\Extension\ExtensionMetadata
 	|| '#2684ff' !== $metadata->extension->secondary_color
 	|| ! is_array( $metadata->extension->icon_paths )
 	|| 1 !== count( $metadata->extension->icon_paths )
-	|| null !== $metadata->admin?->setup?->releases_documentation_url
+	|| 'https://support.atlassian.com/bitbucket-cloud/docs/deploy-build-artifacts-to-bitbucket-downloads/' !== $metadata->admin?->setup?->releases_documentation_url
 ) {
 	throw new RuntimeException( 'The installed Bitbucket provider metadata contract is invalid.' );
 }
@@ -184,7 +184,7 @@ $transport = static function ( mixed $response, array $arguments, string $url ) 
 	$expected_url = 'https://api.bitbucket.org/2.0/repositories/rocketsarenostalgic/ran-booster-fixture-public-plugin?fields=uuid%2Cfull_name%2Cis_private%2Cmainbranch.name';
 	if ( $url !== $expected_url
 		|| 0 !== ( $arguments['redirection'] ?? null )
-		|| 262144 !== ( $arguments['limit_response_size'] ?? null )
+		|| 262145 !== ( $arguments['limit_response_size'] ?? null )
 		|| true !== ( $arguments['reject_unsafe_urls'] ?? null )
 		|| 'application/json' !== ( $arguments['headers']['Accept'] ?? null )
 		|| 'RAN-Booster' !== ( $arguments['headers']['User-Agent'] ?? null )

@@ -12,9 +12,13 @@ use RAN\RepositoryProvider\RepositoryBrowseMode;
 use RAN\RepositoryProvider\RepositoryBrowseRequest;
 use RAN\RepositoryProvider\RepositoryBrowseResult;
 use RAN\RepositoryProvider\RepositoryDescriptor;
+use RAN\RepositoryProvider\Support\PaginatedBrowser;
 use RuntimeException;
 use SensitiveParameter;
 
+/**
+ * Bitbucket Cloud repository browser and exact repository lookup backed by Core's PaginatedBrowser.
+ */
 final readonly class BitbucketRepositoryBrowser {
 
 	private const API_BASE      = 'https://api.bitbucket.org/2.0/repositories/';
@@ -22,10 +26,15 @@ final readonly class BitbucketRepositoryBrowser {
 	private const LIST_FIELDS   = 'values.uuid,values.full_name,values.is_private,values.mainbranch.name,next';
 	private const LOOKUP_FIELDS = 'uuid,full_name,is_private,mainbranch.name';
 
+	private PaginatedBrowser $paginator;
+
+	/** @param (callable(): bool)|null $operation_allowed Optional fresh host authorization check run around pagination. */
 	public function __construct(
 		private BitbucketCredentialLoader $credentials,
-		private BitbucketApiClient $api
+		private BitbucketApiClient $api,
+		?callable $operation_allowed = null
 	) {
+		$this->paginator = new PaginatedBrowser( $operation_allowed );
 	}
 
 	public function browse( RepositoryBrowseRequest $request ): RepositoryBrowseResult {
@@ -115,9 +124,6 @@ final readonly class BitbucketRepositoryBrowser {
 		return $repository;
 	}
 
-	/**
-	 * @return RepositoryBrowseResult
-	 */
 	private function list_repositories(
 		string $workspace,
 		#[SensitiveParameter] ?BitbucketCredential $credential,
@@ -127,7 +133,7 @@ final readonly class BitbucketRepositoryBrowser {
 	): RepositoryBrowseResult {
 		$encoded_workspace = rawurlencode( $workspace );
 		$collection_path   = '/2.0/repositories/' . $encoded_workspace;
-		$url               = self::API_BASE
+		$first_url         = self::API_BASE
 			. $encoded_workspace
 			. '?'
 			. http_build_query(
@@ -140,104 +146,112 @@ final readonly class BitbucketRepositoryBrowser {
 				PHP_QUERY_RFC3986
 			);
 		$seen_urls         = array();
-		$repositories      = array();
-		$had_skipped_items = false;
+		$seen_ids          = array();
+		$seen_names        = array();
 
-		for ( $page = 1; ; ++$page ) {
-			if ( ! $browse_request->has_capacity() ) {
-				return $this->partial_browse_result( $repositories, 503 );
-			}
+		return $this->paginator->browse(
+			$browse_request,
+			function (
+				int $page,
+				?string $cursor,
+				RepositoryBrowseRequest $request
+			) use (
+				$first_url,
+				$collection_path,
+				$workspace,
+				$credential,
+				$credential_id,
+				$public_only,
+				&$seen_urls,
+				&$seen_ids,
+				&$seen_names
+			): array {
+				$url = 1 === $page ? $first_url : (string) $cursor;
 
-			if ( isset( $seen_urls[ $url ] ) ) {
-				return $this->partial_browse_result( $repositories, 422 );
-			}
-
-			if ( 1 < $page ) {
-				try {
-					$this->assert_collection_page_url( $url, $collection_path );
-				} catch ( RuntimeException $exception ) {
-					return $this->partial_browse_result( $repositories, (int) $exception->getCode() );
+				if ( isset( $seen_urls[ $url ] ) ) {
+					throw new RuntimeException( 'Bitbucket returned a repeated pagination URL.', 422 );
 				}
-			}
 
-			$seen_urls[ $url ] = true;
-			try {
-				$response = $this->request(
+				if ( 1 < $page ) {
+					$this->assert_collection_page_url( $url, $collection_path );
+				}
+
+				$seen_urls[ $url ] = true;
+				$response          = $this->request(
 					$url,
 					$credential,
 					'owner_not_found',
-					$browse_request->claim_remote_call(),
-					$browse_request->get_response_size_limit(),
+					$request->claim_remote_call(),
+					$request->get_response_size_limit(),
 					504,
 					422
 				);
-				$browse_request->accept_response_body( $response->get_body() );
-			} catch ( RuntimeException | InvalidArgumentException $exception ) {
-				if ( $public_only
-					&& null !== $credential
-					&& in_array( (int) $exception->getCode(), array( 401, 403, 429 ), true )
+				$request->accept_response_body( $response->get_body() );
+
+				$data = json_decode( $response->get_body(), true, 512, JSON_BIGINT_AS_STRING );
+				if ( ! is_array( $data )
+					|| ! isset( $data['values'] )
+					|| ! is_array( $data['values'] )
+					|| ! array_is_list( $data['values'] )
 				) {
-					throw $exception;
-				}
-
-				if ( array() === $repositories ) {
-					throw $exception;
-				}
-
-				return $this->partial_browse_result( $repositories, (int) $exception->getCode() );
-			}
-			$data = json_decode( $response->get_body(), true, 512, JSON_BIGINT_AS_STRING );
-
-			if ( ! is_array( $data )
-				|| ! isset( $data['values'] )
-				|| ! is_array( $data['values'] )
-				|| ! array_is_list( $data['values'] )
-			) {
-				if ( array() === $repositories ) {
 					throw new RuntimeException( 'Bitbucket returned an invalid repository list.', 422 );
 				}
 
-				return $this->partial_browse_result( $repositories, 422 );
-			}
+				$items             = array();
+				$had_invalid_items = false;
 
-			foreach ( $data['values'] as $item ) {
-				if ( $public_only && $this->is_private_item_in_workspace( $item, $workspace ) ) {
-					continue;
+				foreach ( $data['values'] as $item ) {
+					if ( $public_only && $this->is_private_item_in_workspace( $item, $workspace ) ) {
+						continue;
+					}
+
+					$repository = $this->descriptor_from_item( $item, $credential_id, $workspace );
+					if ( null === $repository ) {
+						$had_invalid_items = true;
+						continue;
+					}
+
+					if ( $public_only && $repository->private ) {
+						continue;
+					}
+
+					$id_key   = strtolower( $repository->provider_repository_id );
+					$name_key = strtolower( $repository->locator );
+					if ( isset( $seen_ids[ $id_key ] ) || isset( $seen_names[ $name_key ] ) ) {
+						$had_invalid_items = true;
+						continue;
+					}
+
+					$seen_ids[ $id_key ]     = true;
+					$seen_names[ $name_key ] = true;
+					$items[]                 = $repository;
 				}
 
-				$repository = $this->descriptor_from_item( $item, $credential_id, $workspace );
-
-				if ( null === $repository ) {
-					$had_skipped_items = true;
-					continue;
+				if ( ! array_key_exists( 'next', $data ) || null === $data['next'] ) {
+					return array(
+						'items'             => $items,
+						'has_more'          => false,
+						'had_invalid_items' => $had_invalid_items,
+					);
 				}
 
-				if ( $public_only && $repository->private ) {
-					continue;
+				if ( ! is_string( $data['next'] ) || '' === $data['next'] ) {
+					return array(
+						'items'             => $items,
+						'has_more'          => false,
+						'had_invalid_items' => true,
+					);
 				}
 
-				$repositories[] = $repository;
-				if ( RepositoryBrowseRequest::MAX_RESULTS <= count( $repositories ) ) {
-					return $this->partial_browse_result( $repositories, 206 );
-				}
-			}
-
-			if ( ! array_key_exists( 'next', $data ) || null === $data['next'] ) {
-				$deduplicated = $this->deduplicate_and_sort( $repositories );
-				$had_skipped  = $had_skipped_items || count( $deduplicated ) !== count( $repositories );
-
-				return new RepositoryBrowseResult(
-					$deduplicated,
-					$had_skipped ? RepositoryBrowseResult::PROVIDER : null
+				return array(
+					'items'             => $items,
+					'has_more'          => true,
+					'next_cursor'       => $data['next'],
+					'had_invalid_items' => $had_invalid_items,
 				);
-			}
-
-			if ( ! is_string( $data['next'] ) || '' === $data['next'] ) {
-				return $this->partial_browse_result( $repositories, 422 );
-			}
-
-			$url = $data['next'];
-		}
+			},
+			$public_only
+		);
 	}
 
 	private function load_credential( string $credential_id ): BitbucketCredential {
@@ -250,22 +264,6 @@ final readonly class BitbucketRepositoryBrowser {
 
 			throw new RuntimeException( 'The selected Bitbucket credential is unavailable or invalid.', 400 );
 		}
-	}
-
-	/** @param list<RepositoryDescriptor> $repositories */
-	private function partial_browse_result( array $repositories, int $status ): RepositoryBrowseResult {
-		if ( array() === $repositories ) {
-			throw new RuntimeException( 'Bitbucket repository browsing could not continue safely.', $status );
-		}
-
-		$reason = match ( $status ) {
-			401, 403 => RepositoryBrowseResult::AUTHORIZATION,
-			429 => RepositoryBrowseResult::RATE_LIMIT,
-			206, 413, 503, 504 => RepositoryBrowseResult::LIMIT,
-			default => RepositoryBrowseResult::PROVIDER,
-		};
-
-		return new RepositoryBrowseResult( $this->deduplicate_and_sort( $repositories ), $reason );
 	}
 
 	private function request(
@@ -387,52 +385,6 @@ final readonly class BitbucketRepositoryBrowser {
 		} catch ( InvalidArgumentException ) {
 			return null;
 		}
-	}
-	/**
-	 * @param list<RepositoryDescriptor> $repositories Repositories to normalize.
-	 * @return list<RepositoryDescriptor>
-	 */
-	private function deduplicate_and_sort( array $repositories ): array {
-		$unique     = array();
-		$seen_ids   = array();
-		$seen_names = array();
-
-		foreach ( $repositories as $repository ) {
-			$id_key   = strtolower( $repository->provider_repository_id );
-			$name_key = strtolower( $repository->locator );
-
-			if ( isset( $seen_ids[ $id_key ] ) || isset( $seen_names[ $name_key ] ) ) {
-				continue;
-			}
-
-			$seen_ids[ $id_key ]     = true;
-			$seen_names[ $name_key ] = true;
-			$unique[]                = $repository;
-		}
-
-		usort(
-			$unique,
-			static function ( RepositoryDescriptor $left, RepositoryDescriptor $right ): int {
-				$order = strcasecmp( $left->locator, $right->locator );
-
-				if ( 0 !== $order ) {
-					return $order;
-				}
-
-				$order = strcmp( $left->locator, $right->locator );
-				if ( 0 !== $order ) {
-					return $order;
-				}
-
-				$order = strcmp( $left->provider_repository_id, $right->provider_repository_id );
-
-				return 0 !== $order
-					? $order
-					: strcmp( $left->credential_id ?? '', $right->credential_id ?? '' );
-			}
-		);
-
-		return $unique;
 	}
 
 	private function validate_workspace( string $workspace ): string {

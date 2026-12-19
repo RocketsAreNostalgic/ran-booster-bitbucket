@@ -16,7 +16,7 @@ use RAN\RepositoryProvider\RepositoryProvider;
 final class Plugin {
 
 	// Keep in sync with the literal versions in has_compatible_core() required by scripts/verify-release.php.
-	private const SUPPORTED_PROVIDER_API = 16;
+	private const SUPPORTED_PROVIDER_API = 17;
 	private const SUPPORTED_ADDON_API    = 18;
 
 	public static function boot(): void {
@@ -39,18 +39,20 @@ final class Plugin {
 				AuthenticatedWebhookDeliveryEvidenceReader $delivery_evidence,
 				ProviderRegistrationContext $registration_context
 			): RepositoryProvider {
-				unset( $registration_context );
-				$api      = new BitbucketApiClient();
-				$loader   = new BitbucketCredentialLoader( $credentials );
-				$browser  = new BitbucketRepositoryBrowser( $loader, $api );
-				$archives = new BitbucketArchivePreparer( $loader, $api );
-				$webhooks = new BitbucketWebhookNormalizer( $delivery_evidence );
+				$operation_allowed = static fn (): bool => $registration_context->operation_allowed();
+				$api               = new BitbucketApiClient( $operation_allowed );
+				$loader            = new BitbucketCredentialLoader( $credentials );
+				$browser           = new BitbucketRepositoryBrowser( $loader, $api, $operation_allowed );
+				$archives          = new BitbucketArchivePreparer( $loader, $api, $operation_allowed );
+				$webhooks          = new BitbucketWebhookNormalizer( $delivery_evidence );
+				$releases          = new BitbucketReleases( $loader, $api, $operation_allowed );
 
 				return new BitbucketProvider(
 					new BitbucketCredentialValidator( $loader, $api ),
 					$browser,
 					$archives,
-					$webhooks
+					$webhooks,
+					$releases
 				);
 			}
 		);
@@ -103,7 +105,7 @@ final class Plugin {
 		if ( defined( 'RAN_BOOSTER_RUNTIME_MODE' ) && 'single_site_supported' !== constant( 'RAN_BOOSTER_RUNTIME_MODE' ) ) {
 			return sprintf(
 				/* translators: %s: link to the Plugins screen filtered to RAN Booster. */
-				__( "RAN Booster Bitbucket Cloud is paused because RAN Booster isn't running in a supported runtime mode (single-site WordPress required). %s", 'ran-booster-bitbucket' ),
+				__( "RAN Booster for Bitbucket Cloud is paused because RAN Booster isn't running in a supported runtime mode (single-site WordPress required). %s", 'ran-booster-bitbucket' ),
 				$plugins_booster_link
 			);
 		}
@@ -114,7 +116,7 @@ final class Plugin {
 		if ( ! $has_provider_api && ! $has_addon_api ) {
 			return sprintf(
 				/* translators: %s: link to the Plugins screen filtered to RAN Booster. */
-				__( "RAN Booster Bitbucket Cloud is paused because RAN Booster isn't running. %s", 'ran-booster-bitbucket' ),
+				__( "RAN Booster for Bitbucket Cloud is paused because RAN Booster isn't running. %s", 'ran-booster-bitbucket' ),
 				$plugins_booster_link
 			);
 		}
@@ -150,13 +152,13 @@ final class Plugin {
 
 			if ( self::SUPPORTED_PROVIDER_API <= $provider_api && self::SUPPORTED_ADDON_API <= $addon_api ) {
 				$plugins_addon_link = self::notice_link(
-					'plugins.php?s=' . rawurlencode( 'RAN Booster Bitbucket Cloud' ),
+					'plugins.php?s=' . rawurlencode( 'RAN Booster for Bitbucket Cloud' ),
 					__( 'Open Plugins', 'ran-booster-bitbucket' )
 				);
 
 				return sprintf(
-					/* translators: 1: mismatched API requirement summary, 2: link to RAN Booster Extensions, 3: link to Plugins filtered to RAN Booster Bitbucket Cloud. */
-					__( 'RAN Booster Bitbucket Cloud needs an update to match this version of RAN Booster (%1$s). %2$s · %3$s', 'ran-booster-bitbucket' ),
+					/* translators: 1: mismatched API requirement summary, 2: link to RAN Booster Extensions, 3: link to Plugins filtered to RAN Booster for Bitbucket Cloud. */
+					__( 'RAN Booster for Bitbucket Cloud needs an update to match this version of RAN Booster (%1$s). %2$s · %3$s', 'ran-booster-bitbucket' ),
 					$gate_summary,
 					$extensions_link,
 					$plugins_addon_link
@@ -166,7 +168,7 @@ final class Plugin {
 			if ( self::SUPPORTED_PROVIDER_API >= $provider_api && self::SUPPORTED_ADDON_API >= $addon_api ) {
 				return sprintf(
 					/* translators: 1: mismatched API requirement summary, 2: link to RAN Booster Extensions, 3: link to Plugins filtered to RAN Booster. */
-					__( 'RAN Booster needs an update for RAN Booster Bitbucket Cloud (%1$s). %2$s · %3$s', 'ran-booster-bitbucket' ),
+					__( 'RAN Booster needs an update for RAN Booster for Bitbucket Cloud (%1$s). %2$s · %3$s', 'ran-booster-bitbucket' ),
 					$gate_summary,
 					$extensions_link,
 					$plugins_booster_link
@@ -176,7 +178,7 @@ final class Plugin {
 
 		return sprintf(
 			/* translators: 1: required Provider API version, 2: required Add-on API version, 3: link to RAN Booster Extensions, 4: link to Plugins filtered to RAN Booster. */
-			__( 'RAN Booster Bitbucket Cloud is not compatible with this version of RAN Booster (requires Provider API %1$d and Add-on API %2$d). %3$s · %4$s', 'ran-booster-bitbucket' ),
+			__( 'RAN Booster for Bitbucket Cloud is not compatible with this version of RAN Booster (requires Provider API %1$d and Add-on API %2$d). %3$s · %4$s', 'ran-booster-bitbucket' ),
 			self::SUPPORTED_PROVIDER_API,
 			self::SUPPORTED_ADDON_API,
 			$extensions_link,
@@ -191,7 +193,7 @@ final class Plugin {
 	private static function has_compatible_core(): bool {
 		return ( ! defined( 'RAN_BOOSTER_RUNTIME_MODE' ) || 'single_site_supported' === RAN_BOOSTER_RUNTIME_MODE )
 			&& defined( 'RAN_BOOSTER_PROVIDER_API_VERSION' )
-			&& 16 === RAN_BOOSTER_PROVIDER_API_VERSION
+			&& 17 === RAN_BOOSTER_PROVIDER_API_VERSION
 			&& defined( 'RAN_BOOSTER_ADDON_API_VERSION' )
 			&& 18 === RAN_BOOSTER_ADDON_API_VERSION;
 	}

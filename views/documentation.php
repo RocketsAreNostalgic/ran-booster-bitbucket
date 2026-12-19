@@ -26,14 +26,15 @@ $ran_booster_bitbucket_support_url        = 'https://github.com/RocketsAreNostal
 		<ol>
 			<li><?php esc_html_e( 'Open Install Plugin or Install Theme, select Bitbucket, then browse with an eligible saved credential or enter the workspace/repository address manually.', 'ran-booster-bitbucket' ); ?></li>
 			<li><?php esc_html_e( 'Confirm the resolved repository, branch and optional package subdirectory. Select a saved credential only when anonymous access is insufficient.', 'ran-booster-bitbucket' ); ?></li>
-			<li><?php esc_html_e( 'Install the package and verify it in WordPress. New and recovered packages start with deployment Disabled; keep that policy until manual updates and any webhook delivery have been tested.', 'ran-booster-bitbucket' ); ?></li>
+			<li><?php esc_html_e( 'Install the package and verify it in WordPress. New installs start with Updates set to Manual, while working copies start Disabled; keep that policy until manual updates and any webhook delivery have been tested.', 'ran-booster-bitbucket' ); ?></li>
 		</ol>
 		<p>
 			<a href="<?php echo esc_url( $ran_booster_bitbucket_install_plugin_url ); ?>"><?php esc_html_e( 'Install a plugin', 'ran-booster-bitbucket' ); ?></a>
 			<span aria-hidden="true"> · </span>
 			<a href="<?php echo esc_url( $ran_booster_bitbucket_install_theme_url ); ?>"><?php esc_html_e( 'Install a theme', 'ran-booster-bitbucket' ); ?></a>
 		</p>
-		<p><?php esc_html_e( 'For configuration-managed installations, define RAN_BOOSTER_BITBUCKET_WORKSPACE, RAN_BOOSTER_BITBUCKET_EMAIL and RAN_BOOSTER_BITBUCKET_TOKEN together. Constants are an alternative credential source; do not duplicate the same credential in the administrator screen.', 'ran-booster-bitbucket' ); ?></p>
+		<p><?php esc_html_e( 'Published releases on Bitbucket Cloud use repository Downloads, which requires a Bitbucket Cloud Standard or Premium plan; Branch tracking works on Free plans. Upload one versioned ZIP named <repository-slug>-<version>.zip (or <repository-slug>-<tag>.zip) alongside the matching Git tag. Add Update URI: https://bitbucket.org/<workspace>/<repository> to the plugin or theme header so Booster can verify release ownership.', 'ran-booster-bitbucket' ); ?></p>
+		<p><?php esc_html_e( 'For configuration-managed installations, define RAN_BOOSTER_BB_TOKEN as an associative array containing workspace, email and token keys. Constants are an alternative credential source; do not duplicate the same credential in the administrator screen.', 'ran-booster-bitbucket' ); ?></p>
 
 		<h3><?php esc_html_e( 'Set up Push-to-Deploy manually', 'ran-booster-bitbucket' ); ?></h3>
 		<p><?php esc_html_e( 'This add-on verifies Bitbucket webhooks but does not create or remove them at Bitbucket. In the Bitbucket provider screen, create a workspace-scoped or repository-scoped webhook secret and copy it when Core presents it. A repository secret gives the narrowest isolation; a workspace secret can be reused only for repositories in that workspace.', 'ran-booster-bitbucket' ); ?></p>
