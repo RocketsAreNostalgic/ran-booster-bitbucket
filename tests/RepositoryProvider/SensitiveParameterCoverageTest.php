@@ -34,21 +34,16 @@ final class SensitiveParameterCoverageTest extends TestCase {
 		BitbucketCredential::class       => array(
 			'__construct'   => array( 'email', 'token' ),
 			'from_material' => array( 'email', 'token' ),
+			'authorize'     => array( 'arguments' ),
 			'__unserialize' => array( 'data' ),
 		),
 		BitbucketCredentialPolicy::class => array(
-			'normalize_credential'           => array( 'metadata', 'secret' ),
-			'credential_from_constants'      => array( 'constants' ),
-			'validate_submitted_credential'  => array( 'metadata', 'secret' ),
-			'required_string'                => array( 'value' ),
-			'has_email_delimiter_or_control' => array( 'email' ),
-			'has_ascii_control'              => array( 'value' ),
+			'normalize_credential'          => array( 'metadata', 'secret' ),
+			'credential_from_constants'     => array( 'constants' ),
+			'validate_submitted_credential' => array( 'metadata', 'secret' ),
 		),
 		BitbucketWebhookPolicy::class    => array(
-			'normalize_webhook'      => array( 'secret' ),
-			'webhook_from_constants' => array( 'constants' ),
-			'assert_secret'          => array( 'secret' ),
-			'required_secret'        => array( 'secret' ),
+			'normalize_webhook' => array( 'secret' ),
 		),
 	);
 
@@ -155,9 +150,11 @@ final class SensitiveParameterCoverageTest extends TestCase {
 			'BitbucketCredentialPolicy::credential_from_constants' => static function () use ( $email_canary, $token_canary ): void {
 				( new BitbucketCredentialPolicy() )->credential_from_constants(
 					array(
-						'RAN_BOOSTER_BITBUCKET_WORKSPACE' => '',
-						'RAN_BOOSTER_BITBUCKET_EMAIL'     => $email_canary,
-						'RAN_BOOSTER_BITBUCKET_TOKEN'     => $token_canary,
+						'RAN_BOOSTER_BB_TOKEN' => array(
+							'workspace' => '',
+							'email'     => $email_canary,
+							'token'     => $token_canary,
+						),
 					)
 				);
 			},

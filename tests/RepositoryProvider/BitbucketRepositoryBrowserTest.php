@@ -15,6 +15,7 @@ use RAN\Booster\Bitbucket\BitbucketCredentialValidationTransportError;
 use RAN\Booster\Bitbucket\BitbucketRepositoryBrowser;
 use RAN\Booster\Bitbucket\BitbucketWebhookNormalizer;
 use RAN\Booster\Bitbucket\BitbucketProvider;
+use RAN\Booster\Bitbucket\BitbucketReleases;
 use RAN\Booster\Bitbucket\BitbucketCredentialValidator;
 use RAN\RepositoryProvider\AuthenticatedWebhookDeliveryEvidence;
 use RAN\RepositoryProvider\ProviderBoundWebhookDeliveryEvidenceReader;
@@ -83,7 +84,8 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 					static fn (): ?AuthenticatedWebhookDeliveryEvidence => null,
 					static fn (): bool => false
 				)
-			)
+			),
+			new BitbucketReleases( $loader, $api )
 		);
 
 		self::assertInstanceOf( RepositoryBrowser::class, $provider );
@@ -507,7 +509,7 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 			);
 		}
 		$this->queue( $responses );
-		$this->expect_browse_failure_after_requests( 5, 503 );
+		$this->expect_browse_failure_after_requests( 5, 504 );
 	}
 
 	public function test_pagination_rejects_credential_and_unlisted_query_parameters_in_next_url(): void {

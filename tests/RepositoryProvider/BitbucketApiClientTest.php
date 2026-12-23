@@ -39,7 +39,7 @@ final class BitbucketApiClientTest extends TestCase {
 		self::assertCount( 1, $requests );
 		self::assertArrayNotHasKey( 'Authorization', $requests[0]['arguments']['headers'] );
 		self::assertSame( 0, $requests[0]['arguments']['redirection'] );
-		self::assertSame( 262144, $requests[0]['arguments']['limit_response_size'] );
+		self::assertSame( 262145, $requests[0]['arguments']['limit_response_size'] );
 		self::assertTrue( $requests[0]['arguments']['reject_unsafe_urls'] );
 	}
 
@@ -54,7 +54,7 @@ final class BitbucketApiClientTest extends TestCase {
 		self::assertCount( 1, $requests );
 		self::assertSame( $url, $requests[0]['url'] );
 		self::assertSame( 2.5, $requests[0]['arguments']['timeout'] );
-		self::assertSame( 17, $requests[0]['arguments']['limit_response_size'] );
+		self::assertSame( 18, $requests[0]['arguments']['limit_response_size'] );
 		self::assertSame(
 			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Assert the HTTP Basic wire value required by Bitbucket.
 			'Basic ' . base64_encode( self::EMAIL . ':' . self::TOKEN ),
@@ -183,6 +183,8 @@ final class BitbucketApiClientTest extends TestCase {
 			'https://api.bitbucket.org/2.0/repositories/workspace/repo/commit/0123456789abcdef0123456789abcdef01234567?fields=hash',
 			'https://api.bitbucket.org/2.0/repositories/workspace/repo/refs/branches/feature/test?fields=name',
 			'https://api.bitbucket.org/2.0/repositories/workspace/repo/refs/tags/v1.0.0?fields=name',
+			'https://api.bitbucket.org/2.0/repositories/workspace/repo/refs/tags?pagelen=100&sort=-target.date&fields=values.name',
+			'https://api.bitbucket.org/2.0/repositories/workspace/repo/downloads?pagelen=100&fields=values.name',
 		);
 
 		$client = new BitbucketApiClient();

@@ -10,6 +10,7 @@ use RAN\Booster\Bitbucket\BitbucketArchivePreparer;
 use RAN\Booster\Bitbucket\BitbucketCredentialLoader;
 use RAN\Booster\Bitbucket\BitbucketCredentialValidator;
 use RAN\Booster\Bitbucket\BitbucketProvider;
+use RAN\Booster\Bitbucket\BitbucketReleases;
 use RAN\Booster\Bitbucket\BitbucketRepositoryBrowser;
 use RAN\Booster\Bitbucket\BitbucketWebhookNormalizer;
 use RAN\Extension\ExtensionMetadata;
@@ -30,7 +31,7 @@ final class BitbucketProviderMetadataTest extends TestCase {
 		self::assertSame( 'bb', $metadata->code->value );
 		self::assertSame( 'Bitbucket', $metadata->label );
 		self::assertSame( 'https://bitbucket.org/', $metadata->repository_url_base );
-		self::assertSame( 1, $metadata->archive_api_version );
+		self::assertSame( 2, $metadata->archive_api_version );
 
 		self::assertInstanceOf( ExtensionMetadata::class, $metadata->extension );
 		self::assertNull( $metadata->extension->version );
@@ -46,7 +47,11 @@ final class BitbucketProviderMetadataTest extends TestCase {
 
 		$setup = $metadata->admin?->setup;
 		self::assertNotNull( $setup );
-		self::assertNull( $setup->releases_documentation_url );
+		self::assertSame(
+			'https://support.atlassian.com/bitbucket-cloud/docs/deploy-build-artifacts-to-bitbucket-downloads/',
+			$setup->releases_documentation_url
+		);
+		self::assertStringContainsString( 'Bitbucket Cloud Standard or Premium plan', $setup->credential_summary );
 		self::assertSame(
 			'https://support.atlassian.com/bitbucket-cloud/docs/manage-webhooks/',
 			$setup->webhook_documentation_url
@@ -78,7 +83,7 @@ final class BitbucketProviderMetadataTest extends TestCase {
 		);
 		$reflection = new ReflectionClass( $provider );
 		self::assertTrue( $reflection->implementsInterface( RepositoryBrowser::class ) );
-		self::assertFalse( $reflection->implementsInterface( RepositoryReleaseSupport::class ) );
+		self::assertTrue( $reflection->implementsInterface( RepositoryReleaseSupport::class ) );
 		self::assertFalse( $reflection->implementsInterface( RepositoryWebhookLifecycle::class ) );
 		self::assertSame(
 			'https://bitbucket.org/acme/plugin/admin/webhooks',
@@ -113,7 +118,8 @@ final class BitbucketProviderMetadataTest extends TestCase {
 					static fn (): ?AuthenticatedWebhookDeliveryEvidence => null,
 					static fn (): bool => false
 				)
-			)
+			),
+			new BitbucketReleases( $loader, $api )
 		);
 	}
 }

@@ -8,6 +8,9 @@ use LogicException;
 use SensitiveParameter;
 use SensitiveParameterValue;
 
+/**
+ * Redacted Bitbucket Cloud workspace, Atlassian account email, and API token credential value object.
+ */
 final readonly class BitbucketCredential {
 
 	private function __construct(
@@ -48,7 +51,7 @@ final readonly class BitbucketCredential {
 	 * @param array<string, mixed> $arguments WordPress HTTP request arguments.
 	 * @return array<string, mixed>
 	 */
-	public function authorize( array $arguments ): array {
+	public function authorize( #[SensitiveParameter] array $arguments ): array {
 		$headers = $arguments['headers'] ?? array();
 
 		if ( ! is_array( $headers ) ) {

@@ -1,30 +1,29 @@
-# RAN Booster Bitbucket Cloud
+# RAN Booster for Bitbucket Cloud
 
 Archive preparation reports resolving and verified revision stages through the public
 progress handle. Core owns the enclosing check outcome; no local activity store
 or logging channel is added.
 
-RAN Booster Bitbucket Cloud is the free Bitbucket provider for RAN Booster. It
+RAN Booster for Bitbucket Cloud is the free Bitbucket provider for RAN Booster. It
 registers the `bb` provider and adds the Bitbucket settings tab through Provider
-API 16. The add-on requires Add-on API 18 and inserts its operational guide
+API 17. The add-on requires Add-on API 18 and inserts its operational guide
 after Core's Bitbucket provider documentation.
 
 ## Compatibility and safety
 
-- Requires WordPress 7.0+, PHP 8.3+ (PHP 8.4 recommended), and exactly RAN Booster Provider API 16 and Add-on API 18.
+- Requires WordPress 7.0+, PHP 8.3+ (PHP 8.4 recommended), and exactly RAN Booster Provider API 17 and Add-on API 18.
 - Released-host qualification uses immutable Core `v1.0.0-beta.55`, tag target and archive-source commit `0e0010da092c4bc53900f27e3ee10d61dcd1366b`. Its archive SHA-256 is `adf7ae13e1b00cc399e10fa6db69fbfc3f66df02e064a16ff595924a064e3f57`. Publication also requires installed proof against this genuine archive.
 - `Requires Plugins: ran-booster` declares Core as a package dependency, but WordPress does not check Booster's APIs. The add-on checks `RAN_BOOSTER_PROVIDER_API_VERSION`, `RAN_BOOSTER_ADDON_API_VERSION` and the supported runtime mode; a missing or incompatible API boundary disables provider registration and remote calls.
-- Provider API 16 supplies bounded archive progress, not a general logging capability. Diagnostics return bounded `ProviderDiagnosticResult` values to Core and never send exceptions or vendor text through a logging facade.
+- Provider API 17 supplies bounded archive progress, not a general logging capability. Diagnostics return bounded `ProviderDiagnosticResult` values to Core and never send exceptions or vendor text through a logging facade.
 - If Core is missing or incompatible, the add-on displays a compatibility notice only to administrators who can activate plugins.
-- Credentials come only from Core's provider-bound `ProviderCredentialStore`. Authenticated webhook-delivery diagnostics and webhook-profile presence checks use Core's provider-bound `AuthenticatedWebhookDeliveryEvidenceReader`, supplied by Provider API 16 registration. The add-on neither stores credentials nor reads Core's sidecar paths, service container, database repositories or test fixtures.
-- The provider declares shared `ExtensionMetadata` branding, version, and repository/support links on `ProviderMetadata::$extension`, and keeps `ProviderSetupMetadata::$releases_documentation_url` as `null` while Bitbucket Cloud is Branch-only.
-- The provider does not implement the optional `RepositoryReleaseSupport` capability.
+- Credentials come only from Core's provider-bound `ProviderCredentialStore` (or `RAN_BOOSTER_BB_TOKEN` associative array constant with `workspace`, `email`, and `token`). Authenticated webhook-delivery diagnostics and webhook-profile presence checks use Core's provider-bound `AuthenticatedWebhookDeliveryEvidenceReader`, supplied by Provider API 17 registration. The add-on neither stores credentials nor reads Core's sidecar paths, service container, database repositories or test fixtures.
+- The provider declares shared `ExtensionMetadata` branding, version, and repository/support links on `ProviderMetadata::$extension`, and implements `RepositoryReleaseSupport` over Bitbucket Cloud Git Tags and Repository Downloads (which requires a Bitbucket Cloud Standard or Premium plan; Branch tracking works on Free plans).
 - The provider does not implement the optional `RepositoryWebhookLifecycle` capability; use the included instructions to configure Bitbucket webhooks manually. Its webhook diagnostics can still report whether Core has authenticated a delivery and whether that delivery matched a managed package.
 - The documentation callback is non-interactive. It receives no Core object or facade and makes no remote calls.
 
 ## Install and operate
 
-1. Install and activate a RAN Booster release that provides Provider API 16 and Add-on API 18.
+1. Install and activate a RAN Booster release that provides Provider API 17 and Add-on API 18.
 2. Download `ran-booster-bitbucket-<version>.zip` and its `.sha256` file from
    the same GitHub release. Do not use GitHub's generated source archives.
 3. Verify the checksum, then upload and activate the ZIP through WordPress's
@@ -102,4 +101,6 @@ signed URLs, release assets, or customer data in a public issue.
 
 ## License
 
-GPL-2.0-or-later. See [license.txt](license.txt) and [NOTICE.md](NOTICE.md).
+Licensed under [GPL-2.0-or-later](license.txt). That doesn't cover the Rockets Are Nostalgic™ and RAN Booster™ names and logos, which are our trademarks. [Notices](NOTICE.md) says more about them, and lists the credits.
+
+This is a third-party add-on. It isn't affiliated with or endorsed by Atlassian, which owns Bitbucket.
