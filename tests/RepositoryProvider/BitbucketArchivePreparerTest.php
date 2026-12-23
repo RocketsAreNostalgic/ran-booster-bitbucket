@@ -1351,7 +1351,12 @@ final class BitbucketArchivePreparerTest extends TestCase {
 		\RAN\Booster\Bitbucket\bitbucket_repository_http_queue( $responses );
 	}
 
-	/** @return list<array{url: string, arguments: array<string, mixed>}> */
+	/**
+	 * Read the HTTP requests recorded so far; each prepare_archive() call can add more.
+	 *
+	 * @return list<array{url: string, arguments: array<string, mixed>}>
+	 * @phpstan-impure
+	 */
 	private function requests(): array {
 		return \RAN\Booster\Bitbucket\bitbucket_credential_validation_http_requests();
 	}

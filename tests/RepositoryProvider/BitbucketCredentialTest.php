@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use RAN\Booster\Bitbucket\BitbucketCredential;
 use RAN\Booster\Bitbucket\BitbucketCredentialException;
 use ReflectionClass;
+use Throwable;
 
 final class BitbucketCredentialTest extends TestCase {
 
@@ -106,7 +107,8 @@ final class BitbucketCredentialTest extends TestCase {
 			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize -- Regression test verifying unserialize refuses BitbucketCredential.
 			unserialize( $payload, array( 'allowed_classes' => array( BitbucketCredential::class ) ) );
 			self::fail( 'Expected unserialize(BitbucketCredential) to throw.' );
-		} catch ( LogicException $exception ) {
+		} catch ( Throwable $exception ) {
+			self::assertInstanceOf( LogicException::class, $exception );
 			self::assertSame( 'Bitbucket credentials cannot be unserialized.', $exception->getMessage() );
 			$this->assert_no_secret_leak( $exception->getMessage(), 'unserialize exception' );
 		}
