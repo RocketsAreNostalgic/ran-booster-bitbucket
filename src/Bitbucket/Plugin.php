@@ -119,13 +119,9 @@ final class Plugin {
 			);
 		}
 
-		$provider_api    = $has_provider_api ? constant( 'RAN_BOOSTER_PROVIDER_API_VERSION' ) : null;
-		$addon_api       = $has_addon_api ? constant( 'RAN_BOOSTER_ADDON_API_VERSION' ) : null;
-		$extensions_link = self::notice_link(
-			'admin.php?page=ran-booster-extensions',
-			__( 'Open Extensions', 'ran-booster-bitbucket' )
-		);
-		$help_link       = self::notice_link(
+		$provider_api = $has_provider_api ? constant( 'RAN_BOOSTER_PROVIDER_API_VERSION' ) : null;
+		$addon_api    = $has_addon_api ? constant( 'RAN_BOOSTER_ADDON_API_VERSION' ) : null;
+		$help_link    = self::notice_link(
 			'admin.php?page=ran-booster&tab=documentation#ran-booster-fix-addon-paused',
 			__( 'How to fix a paused add-on', 'ran-booster-bitbucket' )
 		);
@@ -159,10 +155,9 @@ final class Plugin {
 				);
 
 				return sprintf(
-					/* translators: 1: mismatched API requirement summary, 2: link to RAN Booster Extensions, 3: link to Plugins filtered to RAN Booster Bitbucket Cloud, 4: link to RAN Booster Documentation paused add-on help. */
-					__( 'RAN Booster Bitbucket Cloud needs an update to match this version of RAN Booster (%1$s). %2$s · %3$s · %4$s', 'ran-booster-bitbucket' ),
+					/* translators: 1: mismatched API requirement summary, 2: link to Plugins filtered to RAN Booster Bitbucket Cloud, 3: link to RAN Booster Documentation paused add-on help. */
+					__( 'RAN Booster Bitbucket Cloud needs an update to match this version of RAN Booster (%1$s). %2$s · %3$s', 'ran-booster-bitbucket' ),
 					$gate_summary,
-					$extensions_link,
 					$plugins_addon_link,
 					$help_link
 				);
@@ -170,10 +165,9 @@ final class Plugin {
 
 			if ( self::SUPPORTED_PROVIDER_API >= $provider_api && self::SUPPORTED_ADDON_API >= $addon_api ) {
 				return sprintf(
-					/* translators: 1: mismatched API requirement summary, 2: link to RAN Booster Extensions, 3: link to Plugins filtered to RAN Booster, 4: link to RAN Booster Documentation paused add-on help. */
-					__( 'RAN Booster needs an update for RAN Booster Bitbucket Cloud (%1$s). %2$s · %3$s · %4$s', 'ran-booster-bitbucket' ),
+					/* translators: 1: mismatched API requirement summary, 2: link to Plugins filtered to RAN Booster, 3: link to RAN Booster Documentation paused add-on help. */
+					__( 'RAN Booster needs an update for RAN Booster Bitbucket Cloud (%1$s). %2$s · %3$s', 'ran-booster-bitbucket' ),
 					$gate_summary,
-					$extensions_link,
 					$plugins_booster_link,
 					$help_link
 				);
@@ -181,11 +175,10 @@ final class Plugin {
 		}
 
 		return sprintf(
-			/* translators: 1: required Provider API version, 2: required Add-on API version, 3: link to RAN Booster Extensions, 4: link to Plugins filtered to RAN Booster, 5: link to RAN Booster Documentation paused add-on help. */
-			__( 'RAN Booster Bitbucket Cloud is not compatible with this version of RAN Booster (requires Provider API %1$d and Add-on API %2$d). %3$s · %4$s · %5$s', 'ran-booster-bitbucket' ),
+			/* translators: 1: required Provider API version, 2: required Add-on API version, 3: link to Plugins filtered to RAN Booster, 4: link to RAN Booster Documentation paused add-on help. */
+			__( 'RAN Booster Bitbucket Cloud is not compatible with this version of RAN Booster (requires Provider API %1$d and Add-on API %2$d). %3$s · %4$s', 'ran-booster-bitbucket' ),
 			self::SUPPORTED_PROVIDER_API,
 			self::SUPPORTED_ADDON_API,
-			$extensions_link,
 			$plugins_booster_link,
 			$help_link
 		);
