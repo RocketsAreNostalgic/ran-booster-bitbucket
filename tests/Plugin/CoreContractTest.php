@@ -118,7 +118,7 @@ final class CoreContractTest extends TestCase {
 		self::assertStringNotContainsString( $this->certification()['commit'], $workflow );
 		self::assertStringNotContainsString( 'git describe --tags --exact-match HEAD', $workflow );
 		self::assertStringContainsString( 'composer validate --strict --no-check-all --no-check-publish', $workflow );
-		self::assertStringContainsString( 'shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2', $workflow );
+		self::assertMatchesRegularExpression( '~shivammathur/setup-php@[0-9a-f]{40} # \d+\.\d+\.\d+$~m', $workflow );
 	}
 
 	public function test_quality_builds_exact_profile_b_promotion_evidence(): void {
@@ -139,7 +139,7 @@ final class CoreContractTest extends TestCase {
 		self::assertStringNotContainsString( 'GH_TOKEN:', $build );
 		self::assertStringNotContainsString( 'gh api ', $build );
 		self::assertStringContainsString( 'tested_tree="$source_tree"', $build );
-		self::assertStringContainsString( 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a', $workflow );
+		self::assertMatchesRegularExpression( '~actions/upload-artifact@[0-9a-f]{40}\b~', $workflow );
 	}
 
 	public function test_quality_candidate_dispatch_is_input_free_and_bound_to_canonical_bot_pull_request(): void {

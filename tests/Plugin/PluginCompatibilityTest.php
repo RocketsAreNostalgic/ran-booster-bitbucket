@@ -137,6 +137,8 @@ final class PluginCompatibilityTest extends TestCase {
 			$result['compatibility_notice']
 		);
 		self::assertStringNotContainsString( 'ran-booster-extensions', $result['compatibility_notice'] );
+		self::assertStringNotContainsString( 'ran-booster-fix-addon-paused', $result['compatibility_notice'] );
+		self::assertStringNotContainsString( 'tab=documentation', $result['compatibility_notice'] );
 		self::assertSame( 0, $result['remote_calls'] );
 	}
 
@@ -224,12 +226,13 @@ final class PluginCompatibilityTest extends TestCase {
 			'RAN Booster for Bitbucket Cloud is not compatible with this version of RAN Booster (requires Provider API 17 and Add-on API 18).',
 			$result['compatibility_notice']
 		);
+		self::assertStringNotContainsString( 'ran-booster-extensions', $result['compatibility_notice'] );
 		self::assertStringContainsString(
-			'<a href="https://example.test/wp-admin/admin.php?page=ran-booster-extensions">Open Extensions</a>',
+			'<a href="https://example.test/wp-admin/plugins.php?s=RAN%20Booster">Open Plugins</a>',
 			$result['compatibility_notice']
 		);
 		self::assertStringContainsString(
-			'<a href="https://example.test/wp-admin/plugins.php?s=RAN%20Booster">Open Plugins</a>',
+			'<a href="https://example.test/wp-admin/admin.php?page=ran-booster&amp;tab=documentation#ran-booster-fix-addon-paused">How to fix a paused add-on</a>',
 			$result['compatibility_notice']
 		);
 	}
@@ -340,6 +343,8 @@ final class PluginCompatibilityTest extends TestCase {
 			$result['compatibility_notice']
 		);
 		self::assertStringNotContainsString( 'ran-booster-extensions', $result['compatibility_notice'] );
+		self::assertStringNotContainsString( 'ran-booster-fix-addon-paused', $result['compatibility_notice'] );
+		self::assertStringNotContainsString( 'tab=documentation', $result['compatibility_notice'] );
 	}
 
 	public function test_compatible_generation_renders_one_complete_non_interactive_guide(): void {
@@ -402,13 +407,14 @@ final class PluginCompatibilityTest extends TestCase {
 			self::assertFalse( $result['registered'], $fixture_mode );
 			self::assertIsString( $result['compatibility_notice'] );
 			self::assertStringContainsString( $expected_notice_text, $result['compatibility_notice'], $fixture_mode );
+			self::assertStringNotContainsString( 'ran-booster-extensions', $result['compatibility_notice'], $fixture_mode );
 			self::assertStringContainsString(
-				'<a href="https://example.test/wp-admin/admin.php?page=ran-booster-extensions">Open Extensions</a>',
+				'<a href="https://example.test/wp-admin/' . $expected_plugins_path . '">Open Plugins</a>',
 				$result['compatibility_notice'],
 				$fixture_mode
 			);
 			self::assertStringContainsString(
-				'<a href="https://example.test/wp-admin/' . $expected_plugins_path . '">Open Plugins</a>',
+				'<a href="https://example.test/wp-admin/admin.php?page=ran-booster&amp;tab=documentation#ran-booster-fix-addon-paused">How to fix a paused add-on</a>',
 				$result['compatibility_notice'],
 				$fixture_mode
 			);
