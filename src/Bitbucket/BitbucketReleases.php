@@ -25,6 +25,7 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 
 	private const API_BASE                  = 'https://api.bitbucket.org/2.0/repositories/';
 	private const API_ORIGIN                = 'https://api.bitbucket.org';
+	private const DOWNLOAD_REDIRECT_ORIGIN  = 'https://bbuseruploads.s3.amazonaws.com';
 	private const WEB_BASE                  = 'https://bitbucket.org/';
 	private const PAGE_SIZE                 = 100;
 	private const MAX_PAGES                 = 5;
@@ -198,9 +199,18 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 			throw new ProviderRequestFailed( new ProviderFailure( 'ref_not_found', 404 ) );
 		}
 
-		$commit_sha = $this->validate_tag_record( $this->decode_success_json( $tag_response ), $tag, $full_name, $expected_repo_id );
-		$downloads  = $this->fetch_downloads( $workspace, $repo_slug, $credential, $rate_limit )['downloads'];
-		$matched    = $this->matching_downloads( $repo_slug, $tag, $version, $downloads );
+		$commit_sha       = $this->validate_tag_record( $this->decode_success_json( $tag_response ), $tag, $full_name, $expected_repo_id );
+		$downloads_result = $this->fetch_downloads( $workspace, $repo_slug, $credential, $rate_limit );
+		$downloads        = $downloads_result['downloads'];
+		$matched          = $this->matching_downloads( $repo_slug, $tag, $version, $downloads );
+
+		if ( count( $matched ) > 1 ) {
+			throw RepositoryReleaseRejected::for_reason( 'package_asset_ambiguous' );
+		}
+
+		if ( $downloads_result['exhausted'] ) {
+			throw new ProviderRequestFailed( new ProviderFailure( 'response_too_large' ) );
+		}
 
 		if ( 0 === count( $matched ) ) {
 			if ( $this->has_unversioned_slug_archive( $repo_slug, $downloads ) ) {
@@ -208,10 +218,6 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 			}
 
 			throw RepositoryReleaseRejected::for_reason( 'package_asset_missing' );
-		}
-
-		if ( count( $matched ) > 1 ) {
-			throw RepositoryReleaseRejected::for_reason( 'package_asset_ambiguous' );
 		}
 
 		$asset             = $matched[0];
@@ -222,13 +228,15 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 		}
 
 		$download = array(
-			'url'             => self::API_BASE
+			'url'              => self::API_BASE
 				. rawurlencode( $workspace )
 				. '/'
 				. rawurlencode( $repo_slug )
 				. '/downloads/'
 				. rawurlencode( $asset['name'] ),
-			'allowed_origins' => array( self::API_ORIGIN ),
+			'allowed_origins'  => array( self::API_ORIGIN ),
+			'redirect_origins' => array( self::API_ORIGIN, self::DOWNLOAD_REDIRECT_ORIGIN ),
+			'max_redirects'    => 1,
 		);
 		if ( null !== $credential ) {
 			$download['authorize'] = function ( #[SensitiveParameter] string $url ) use ( $repository, $workspace ): ?array {

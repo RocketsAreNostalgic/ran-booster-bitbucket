@@ -224,16 +224,50 @@ final class BitbucketReleasesTest extends TestCase {
 			'https://api.bitbucket.org/2.0/repositories/acme/my-plugin/downloads/my-plugin-2.0.0.zip',
 			$resolved['download']['url']
 		);
-		self::assertSame( array( 'https://api.bitbucket.org' ), $resolved['download']['allowed_origins'] );
-		self::assertIsCallable( $resolved['download']['authorize'] ?? null );
+		/** @var array<string, mixed> $download */
+		$download = $resolved['download'];
+		self::assertSame( array( 'https://api.bitbucket.org' ), $download['allowed_origins'] ?? null );
+		self::assertSame(
+			array( 'https://api.bitbucket.org', 'https://bbuseruploads.s3.amazonaws.com' ),
+			$download['redirect_origins'] ?? null
+		);
+		self::assertSame( 1, $download['max_redirects'] ?? null );
+		self::assertIsCallable( $download['authorize'] ?? null );
 
-		$auth_headers = ( $resolved['download']['authorize'] )( $resolved['download']['url'] );
+		$auth_headers = ( $download['authorize'] )( (string) ( $download['url'] ?? '' ) );
 		self::assertSame(
 			array(
 				// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Assert the HTTP Basic wire value required by Bitbucket.
 				'Authorization' => 'Basic ' . base64_encode( self::EMAIL . ':' . self::TOKEN ),
 			),
 			$auth_headers
+		);
+
+		$policy_path = \ran_booster_bitbucket_certified_core_root() . '/vendor/rocketsarenostalgic/wp-release-updater/src/Provider/HttpTransferPolicy.php';
+		self::assertFileIsReadable( $policy_path );
+		require_once $policy_path;
+		$resolve_redirect = array( 'RAN\\WPReleaseUpdater\\V1\\Provider\\HttpTransferPolicy', 'resolve_redirect' );
+		self::assertTrue( is_callable( $resolve_redirect ) );
+
+		$s3_target   = 'https://bbuseruploads.s3.amazonaws.com/workspace-uuid/downloads/asset-uuid/my-plugin-2.0.0.zip?Signature=test&Expires=1798454341';
+		$s3_redirect = $resolve_redirect(
+			$download['url'],
+			$s3_target,
+			$download['redirect_origins'],
+			$download['allowed_origins']
+		);
+		self::assertIsArray( $s3_redirect );
+		self::assertSame( $s3_target, $s3_redirect['url'] ?? null );
+		self::assertSame( 'https://bbuseruploads.s3.amazonaws.com', $s3_redirect['origin'] ?? null );
+		self::assertTrue( $s3_redirect['strip_auth'] ?? null );
+
+		self::assertNull(
+			$resolve_redirect(
+				$download['url'],
+				'https://evil.test/my-plugin-2.0.0.zip',
+				$download['redirect_origins'],
+				$download['allowed_origins']
+			)
 		);
 	}
 
@@ -625,6 +659,100 @@ final class BitbucketReleasesTest extends TestCase {
 			self::assertSame( 'permission_denied', $exception->failure->reason );
 		}
 		self::assertSame( array(), $this->requests() );
+	}
+
+	public function test_resolve_release_fails_closed_when_download_listing_is_truncated(): void {
+		$repository = new RepositoryReference( 'acme/my-plugin', self::REPOSITORY_UUID, false, null );
+
+		// 1 matching ZIP on page 1 + trailing next cursor after page 5 refuses to assume uniqueness.
+		$single_match_truncated = array(
+			$this->response( 200, $this->tag_body( 'v2.0.0', self::COMMIT, 'acme/my-plugin', self::REPOSITORY_UUID ) ),
+		);
+		for ( $page = 1; $page <= 5; $page++ ) {
+			$single_match_truncated[] = $this->response(
+				200,
+				$this->json(
+					array(
+						'values' => 1 === $page
+							? array(
+								array(
+									'name'       => 'my-plugin-2.0.0.zip',
+									'size'       => 102400,
+									'created_on' => '2026-08-10T12:30:00Z',
+								),
+							)
+							: array(),
+						'next'   => 'https://api.bitbucket.org/2.0/repositories/acme/my-plugin/downloads?page=' . ( $page + 1 ),
+					)
+				)
+			);
+		}
+		$this->queue( $single_match_truncated );
+		try {
+			$this->releases()->resolve_release( $repository, 'v2.0.0', 'v2.0.0' );
+			self::fail( 'Expected truncated download list with 1 match to fail closed with response_too_large.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'response_too_large', $exception->failure->reason );
+		}
+
+		// 0 matches across 5 truncated pages fails closed with response_too_large (not package_asset_missing).
+		$zero_match_truncated = array(
+			$this->response( 200, $this->tag_body( 'v2.0.0', self::COMMIT, 'acme/my-plugin', self::REPOSITORY_UUID ) ),
+		);
+		for ( $page = 1; $page <= 5; $page++ ) {
+			$zero_match_truncated[] = $this->response(
+				200,
+				$this->json(
+					array(
+						'values' => array(),
+						'next'   => 'https://api.bitbucket.org/2.0/repositories/acme/my-plugin/downloads?page=' . ( $page + 1 ),
+					)
+				)
+			);
+		}
+		$this->queue( $zero_match_truncated );
+		try {
+			$this->releases()->resolve_release( $repository, 'v2.0.0', 'v2.0.0' );
+			self::fail( 'Expected truncated download list with 0 matches to fail closed with response_too_large.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'response_too_large', $exception->failure->reason );
+		}
+
+		// 2 matching ZIPs already observed before truncation still reject as package_asset_ambiguous.
+		$ambiguous_truncated = array(
+			$this->response( 200, $this->tag_body( 'v2.0.0', self::COMMIT, 'acme/my-plugin', self::REPOSITORY_UUID ) ),
+		);
+		for ( $page = 1; $page <= 5; $page++ ) {
+			$ambiguous_truncated[] = $this->response(
+				200,
+				$this->json(
+					array(
+						'values' => 1 === $page
+							? array(
+								array(
+									'name'       => 'my-plugin-2.0.0.zip',
+									'size'       => 102400,
+									'created_on' => '2026-08-10T12:30:00Z',
+								),
+								array(
+									'name'       => 'my-plugin-v2.0.0.zip',
+									'size'       => 102400,
+									'created_on' => '2026-08-10T12:30:00Z',
+								),
+							)
+							: array(),
+						'next'   => 'https://api.bitbucket.org/2.0/repositories/acme/my-plugin/downloads?page=' . ( $page + 1 ),
+					)
+				)
+			);
+		}
+		$this->queue( $ambiguous_truncated );
+		try {
+			$this->releases()->resolve_release( $repository, 'v2.0.0', 'v2.0.0' );
+			self::fail( 'Expected duplicate matches on truncated list to reject as package_asset_ambiguous.' );
+		} catch ( RepositoryReleaseRejected $exception ) {
+			self::assertSame( 'package_asset_ambiguous', $exception->primary_reason() );
+		}
 	}
 
 	private function releases( ?BitbucketRepositoryBrowserSecretsStub $secrets = null ): BitbucketReleases {
