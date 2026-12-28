@@ -15,12 +15,12 @@
     ],
     "extra": {
         "ran-booster-core-candidate": {
-            "commit": "47b8b421f3dd2058c01fe4396ddfced9365ced5c"
+            "commit": "eb4588f3089f152f3a449c7b84f04ce6c1db7993"
         },
         "ran-booster-core-certification": {
-            "tag": "v1.0.0-beta.55",
-            "commit": "0e0010da092c4bc53900f27e3ee10d61dcd1366b",
-            "archive-source-commit": "0e0010da092c4bc53900f27e3ee10d61dcd1366b"
+            "tag": "v1.0.0-beta.60",
+            "commit": "eb4588f3089f152f3a449c7b84f04ce6c1db7993",
+            "archive-source-commit": "eb4588f3089f152f3a449c7b84f04ce6c1db7993"
         },
         "ran-booster-extension": {
             "schema": 1,

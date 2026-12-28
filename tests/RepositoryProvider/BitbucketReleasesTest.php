@@ -11,6 +11,7 @@ use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 use RAN\Booster\Bitbucket\BitbucketApiClient;
 use RAN\Booster\Bitbucket\BitbucketCredentialLoader;
+use RAN\Booster\Bitbucket\BitbucketCredentialValidationTransportError;
 use RAN\Booster\Bitbucket\BitbucketReleases;
 use RAN\RepositoryProvider\ProviderRequestFailed;
 use RAN\RepositoryProvider\RepositoryReference;
@@ -575,6 +576,57 @@ final class BitbucketReleasesTest extends TestCase {
 		self::assertSame( array(), $this->requests() );
 	}
 
+	public function test_blocked_by_site_and_credential_faults_fail_closed_with_closed_reasons(): void {
+		$public_repository = new RepositoryReference( 'acme/my-plugin', self::REPOSITORY_UUID, false, null );
+
+		// Site-blocked transport maps to blocked_by_site in list_releases() and resolve_release().
+		$this->queue( array( new BitbucketCredentialValidationTransportError( 'http_request_not_executed' ) ) );
+		try {
+			$this->releases()->list_releases( $public_repository );
+			self::fail( 'Expected blocked_by_site on list_releases().' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'blocked_by_site', $exception->failure->reason );
+		}
+
+		$this->queue( array( new BitbucketCredentialValidationTransportError( 'http_request_not_executed' ) ) );
+		try {
+			$this->releases()->resolve_release( $public_repository, 'v2.0.0' );
+			self::fail( 'Expected blocked_by_site on resolve_release().' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'blocked_by_site', $exception->failure->reason );
+		}
+
+		// Private repository without credential ID fails closed with credential_missing before HTTP.
+		$this->queue( array() );
+		try {
+			$this->releases()->list_releases( new RepositoryReference( 'acme/my-plugin', self::REPOSITORY_UUID, true, null ) );
+			self::fail( 'Expected credential_missing when private repository has no credential ID.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'credential_missing', $exception->failure->reason );
+		}
+		self::assertSame( array(), $this->requests() );
+
+		// Missing stored credential profile fails closed with credential_missing before HTTP.
+		$this->queue( array() );
+		try {
+			$this->releases()->resolve_release( new RepositoryReference( 'acme/my-plugin', self::REPOSITORY_UUID, true, 'missing-profile' ), 'v2.0.0' );
+			self::fail( 'Expected credential_missing when credential profile is absent.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'credential_missing', $exception->failure->reason );
+		}
+		self::assertSame( array(), $this->requests() );
+
+		// Workspace mismatch on a private repository fails closed with permission_denied before HTTP.
+		$this->queue( array() );
+		try {
+			$this->releases()->list_releases( new RepositoryReference( 'other-workspace/my-plugin', self::REPOSITORY_UUID, true, 'profile' ) );
+			self::fail( 'Expected permission_denied when private repository workspace does not match credential.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'permission_denied', $exception->failure->reason );
+		}
+		self::assertSame( array(), $this->requests() );
+	}
+
 	private function releases( ?BitbucketRepositoryBrowserSecretsStub $secrets = null ): BitbucketReleases {
 		return new BitbucketReleases(
 			new BitbucketCredentialLoader( new BitbucketProviderCredentialStore( $secrets ?? $this->secrets() ) ),
@@ -632,7 +684,12 @@ final class BitbucketReleasesTest extends TestCase {
 		\RAN\Booster\Bitbucket\bitbucket_repository_http_queue( $responses );
 	}
 
-	/** @return list<array{url: string, arguments: array<string, mixed>}> */
+	/**
+	 * Read the HTTP requests recorded so far; each release operation can add more.
+	 *
+	 * @return list<array{url: string, arguments: array<string, mixed>}>
+	 * @phpstan-impure
+	 */
 	private function requests(): array {
 		return \RAN\Booster\Bitbucket\bitbucket_credential_validation_http_requests();
 	}

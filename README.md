@@ -12,7 +12,7 @@ after Core's Bitbucket provider documentation.
 ## Compatibility and safety
 
 - Requires WordPress 7.0+, PHP 8.3+ (PHP 8.4 recommended), and exactly RAN Booster Provider API 17 and Add-on API 18.
-- Released-host qualification uses immutable Core `v1.0.0-beta.55`, tag target and archive-source commit `0e0010da092c4bc53900f27e3ee10d61dcd1366b`. Its archive SHA-256 is `adf7ae13e1b00cc399e10fa6db69fbfc3f66df02e064a16ff595924a064e3f57`. Publication also requires installed proof against this genuine archive.
+- Released-host qualification uses immutable Core `v1.0.0-beta.60`, tag target and archive-source commit `eb4588f3089f152f3a449c7b84f04ce6c1db7993`. Its archive SHA-256 is `75cf00c56651c0cced4b557397cc399472ff9a6c9df417fed90f524187c3e801`. Publication also requires installed proof against this genuine archive.
 - `Requires Plugins: ran-booster` declares Core as a package dependency, but WordPress does not check Booster's APIs. The add-on checks `RAN_BOOSTER_PROVIDER_API_VERSION`, `RAN_BOOSTER_ADDON_API_VERSION` and the supported runtime mode; a missing or incompatible API boundary disables provider registration and remote calls.
 - Provider API 17 supplies bounded archive progress, not a general logging capability. Diagnostics return bounded `ProviderDiagnosticResult` values to Core and never send exceptions or vendor text through a logging facade.
 - If Core is missing or incompatible, the add-on displays a compatibility notice only to administrators who can activate plugins.
@@ -46,8 +46,8 @@ installation records or credential storage to remove.
 ## Development
 
 This is a dependent add-on, not a generic standalone plugin. Development tests
-use the exact Core release in `extra.ran-booster-core-certification`: beta.55 at
-`0e0010da092c4bc53900f27e3ee10d61dcd1366b`. Check it out in a separate Core
+use the exact Core release in `extra.ran-booster-core-certification`: beta.60 at
+`eb4588f3089f152f3a449c7b84f04ce6c1db7993`. Check it out in a separate Core
 checkout at `../ran-booster` and install only its locked production dependencies.
 The suite loads Core's shipped `autoload.php` and public production contracts.
 Leave candidate mode unset for released-host qualification:
@@ -55,7 +55,7 @@ Leave candidate mode unset for released-host qualification:
 ```sh
 composer install
 composer check
-git -C ../ran-booster checkout --detach v1.0.0-beta.55
+git -C ../ran-booster checkout --detach v1.0.0-beta.60
 (cd ../ran-booster && composer install --no-dev --no-interaction --prefer-dist --no-progress)
 unset RAN_BOOSTER_CORE_TEST_MODE
 export RAN_BOOSTER_CORE_PATH=../ran-booster
