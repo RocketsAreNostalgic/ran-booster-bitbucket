@@ -661,10 +661,10 @@ final class BitbucketReleasesTest extends TestCase {
 		self::assertSame( array(), $this->requests() );
 	}
 
-	public function test_resolve_release_fails_closed_when_download_listing_is_truncated(): void {
+	public function test_resolve_release_handles_truncated_download_listings_without_blocking_matched_releases(): void {
 		$repository = new RepositoryReference( 'acme/my-plugin', self::REPOSITORY_UUID, false, null );
 
-		// 1 matching ZIP on page 1 + trailing next cursor after page 5 refuses to assume uniqueness.
+		// 1 matching ZIP on page 1 + trailing next cursor after page 5 still resolves cleanly.
 		$single_match_truncated = array(
 			$this->response( 200, $this->tag_body( 'v2.0.0', self::COMMIT, 'acme/my-plugin', self::REPOSITORY_UUID ) ),
 		);
@@ -688,12 +688,8 @@ final class BitbucketReleasesTest extends TestCase {
 			);
 		}
 		$this->queue( $single_match_truncated );
-		try {
-			$this->releases()->resolve_release( $repository, 'v2.0.0', 'v2.0.0' );
-			self::fail( 'Expected truncated download list with 1 match to fail closed with response_too_large.' );
-		} catch ( ProviderRequestFailed $exception ) {
-			self::assertSame( 'response_too_large', $exception->failure->reason );
-		}
+		$resolved = $this->releases()->resolve_release( $repository, 'v2.0.0', 'v2.0.0' );
+		self::assertSame( 'my-plugin-2.0.0.zip', $resolved['artifact_filename'] );
 
 		// 0 matches across 5 truncated pages fails closed with response_too_large (not package_asset_missing).
 		$zero_match_truncated = array(

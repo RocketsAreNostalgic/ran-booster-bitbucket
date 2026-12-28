@@ -208,13 +208,13 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 			throw RepositoryReleaseRejected::for_reason( 'package_asset_ambiguous' );
 		}
 
-		if ( $downloads_result['exhausted'] ) {
-			throw new ProviderRequestFailed( new ProviderFailure( 'response_too_large' ) );
-		}
-
 		if ( 0 === count( $matched ) ) {
 			if ( $this->has_unversioned_slug_archive( $repo_slug, $downloads ) ) {
 				throw RepositoryReleaseRejected::for_reason( 'package_asset_ambiguous' );
+			}
+
+			if ( $downloads_result['exhausted'] ) {
+				throw new ProviderRequestFailed( new ProviderFailure( 'response_too_large' ) );
 			}
 
 			throw RepositoryReleaseRejected::for_reason( 'package_asset_missing' );
