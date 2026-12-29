@@ -38,8 +38,6 @@ use RAN\RepositoryProvider\WebhookRequest;
  */
 final readonly class BitbucketProvider implements RepositoryProvider, CredentialValidator, RepositoryBrowser, WebhookNormalizer, ProviderCredentialPolicySupplier, RepositoryReleaseSupport {
 
-	private const ICON_PATH = 'M.778 1.213a.768.768 0 00-.768.892l3.263 19.81c.084.5.515.868 1.022.873H19.95a.772.772 0 00.77-.646l3.27-20.03a.768.768 0 00-.768-.891zM14.52 15.53H9.522L8.17 8.466h7.561z';
-
 	private const RELEASES_DOCUMENTATION_URL = 'https://support.atlassian.com/bitbucket-cloud/docs/deploy-build-artifacts-to-bitbucket-downloads/';
 
 	private ProviderMetadata $metadata;
@@ -118,11 +116,9 @@ final readonly class BitbucketProvider implements RepositoryProvider, Credential
 				version: self::extension_version(),
 				homepage_url: 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket',
 				support_url: 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues',
-				short_label: 'Bitbucket',
-				icon_paths: array( self::ICON_PATH ),
-				icon_view_box: '0 0 24 24',
-				primary_color: '#0052cc',
-				secondary_color: '#2684ff'
+				icon_paths: null,
+				primary_color: '#1868db',
+				secondary_color: '#10364e'
 			)
 		);
 	}

@@ -11,6 +11,7 @@ use RAN\Booster\Bitbucket\BitbucketWebhookPolicy;
 use RAN\RepositoryProvider\InvalidWebhookInput;
 use RAN\RepositoryProvider\ProviderCode;
 use RAN\RepositoryProvider\SignedWebhookVerification;
+use RAN\RepositoryProvider\WebhookRequest;
 use RuntimeException;
 
 final class BitbucketWebhookPolicyTest extends TestCase {
@@ -120,6 +121,34 @@ final class BitbucketWebhookPolicyTest extends TestCase {
 			'https://bitbucket.org/RocketsAreNostalgic/ran.booster/admin/webhooks',
 			$policy->repository_webhook_settings_url( 'RocketsAreNostalgic/ran.booster' )
 		);
+	}
+
+	public function test_retained_headers_exclude_sensitive_auth_headers_and_drop_inbound_authorization(): void {
+		$policy   = new BitbucketWebhookPolicy();
+		$retained = $policy->get_retained_headers();
+
+		self::assertSame( array( 'x-event-key', 'x-request-uuid', 'x-hub-signature' ), $retained );
+		foreach ( array( 'authorization', 'proxy-authorization', 'private-token', 'cookie', 'set-cookie' ) as $forbidden ) {
+			self::assertNotContains( $forbidden, $retained );
+		}
+
+		$request = new WebhookRequest(
+			ProviderCode::parse( 'bb' ),
+			'{}',
+			array(
+				'X-Event-Key'         => 'repo:push',
+				'Authorization'       => 'Basic dXNlcjpzZWNyZXQ=',
+				'Proxy-Authorization' => 'Bearer proxy-secret',
+				'Cookie'              => 'session=secret',
+			),
+			$retained
+		);
+
+		self::assertSame( 'repo:push', $request->get_header( 'x-event-key' ) );
+		self::assertNull( $request->get_header( 'authorization' ) );
+		self::assertNull( $request->get_header( 'proxy-authorization' ) );
+		self::assertNull( $request->get_header( 'cookie' ) );
+		self::assertSame( array(), $request->get_raw_header_values( 'authorization' ) );
 	}
 
 	/** @return iterable<string, array{string}> */

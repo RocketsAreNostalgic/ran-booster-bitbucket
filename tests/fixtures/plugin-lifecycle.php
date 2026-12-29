@@ -259,10 +259,10 @@ $result = array(
 	'extension_version'                  => null,
 	'extension_homepage_url'             => null,
 	'extension_support_url'              => null,
-	'extension_short_label'              => null,
 	'extension_icon_view_box'            => null,
 	'extension_primary_color'            => null,
 	'extension_secondary_color'          => null,
+	'extension_icon_paths_is_null'       => false,
 	'extension_icon_path_count'          => 0,
 	'remote_calls'                       => 0,
 	'operation_locator'                  => '',
@@ -332,10 +332,10 @@ if ( in_array( $fixture_mode, $core_backed_modes, true ) ) {
 		$result['extension_version']                  = $metadata->extension?->version;
 		$result['extension_homepage_url']             = $metadata->extension?->homepage_url;
 		$result['extension_support_url']              = $metadata->extension?->support_url;
-		$result['extension_short_label']              = $metadata->extension?->short_label;
 		$result['extension_icon_view_box']            = $metadata->extension?->icon_view_box;
 		$result['extension_primary_color']            = $metadata->extension?->primary_color;
 		$result['extension_secondary_color']          = $metadata->extension?->secondary_color;
+		$result['extension_icon_paths_is_null']       = null === $metadata->extension?->icon_paths;
 		$result['extension_icon_path_count']          = is_array( $metadata->extension?->icon_paths )
 			? count( $metadata->extension->icon_paths )
 			: 0;

@@ -153,7 +153,7 @@ final readonly class BitbucketRepositoryBrowser {
 			$browse_request,
 			function (
 				int $page,
-				?string $cursor,
+				#[SensitiveParameter] ?string $cursor,
 				RepositoryBrowseRequest $request
 			) use (
 				$first_url,
@@ -267,7 +267,7 @@ final readonly class BitbucketRepositoryBrowser {
 	}
 
 	private function request(
-		string $url,
+		#[SensitiveParameter] string $url,
 		#[SensitiveParameter] ?BitbucketCredential $credential,
 		string $not_found_reason,
 		float|int $timeout = 15,
@@ -301,7 +301,7 @@ final readonly class BitbucketRepositoryBrowser {
 		return $response;
 	}
 
-	private function assert_collection_page_url( string $url, string $collection_path ): void {
+	private function assert_collection_page_url( #[SensitiveParameter] string $url, string $collection_path ): void {
 		$parts = wp_parse_url( $url );
 
 		if ( ! is_array( $parts ) || ( $parts['path'] ?? null ) !== $collection_path ) {

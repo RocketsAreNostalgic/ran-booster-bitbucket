@@ -18,7 +18,6 @@ Nostalgic. The GPL lets you use, change and share this code. It doesn't let you
 use those names or our logos as the brand of your own version, or suggest that
 we made or endorse it.
 
-Bitbucket and Atlassian are trademarks of Atlassian. We use their names and
-logos only to say what this add-on works with, and our GPL license doesn't
-cover their logos. It's a third-party add-on, made by Rockets Are Nostalgic. It
-isn't affiliated with or endorsed by Atlassian, or by WordPress.
+Bitbucket and Atlassian are trademarks of Atlassian. We use their names only to
+say what this add-on works with. It's a third-party add-on, made by Rockets Are
+Nostalgic. It isn't affiliated with or endorsed by Atlassian, or by WordPress.

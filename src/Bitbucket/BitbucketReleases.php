@@ -548,7 +548,7 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 
 	/** @param array{limited: bool, remaining: ?int, reset_at: ?int, retry_after: ?int} $rate_limit */
 	private function request_raw(
-		string $url,
+		#[SensitiveParameter] string $url,
 		#[SensitiveParameter] ?BitbucketCredential $credential,
 		array &$rate_limit,
 		int $response_size = self::RESPONSE_LIMIT
@@ -622,7 +622,7 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 		}
 	}
 
-	private function assert_collection_url( string $url, string $expected_path ): void {
+	private function assert_collection_url( #[SensitiveParameter] string $url, string $expected_path ): void {
 		$parts = wp_parse_url( $url );
 		if ( ! is_array( $parts ) || ( $parts['path'] ?? null ) !== $expected_path ) {
 			throw new ProviderRequestFailed( new ProviderFailure( 'response_invalid' ) );

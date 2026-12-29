@@ -66,7 +66,7 @@ final readonly class BitbucketApiClient {
 				'Accept'     => 'application/json',
 				'User-Agent' => 'RAN-Booster',
 			),
-			transport: static function ( string $method, string $url, #[SensitiveParameter] array $arguments ): mixed {
+			transport: static function ( string $method, #[SensitiveParameter] string $url, #[SensitiveParameter] array $arguments ): mixed {
 				unset( $method, $arguments['method'] );
 				$response = wp_remote_get( $url, $arguments );
 
@@ -226,7 +226,7 @@ final readonly class BitbucketApiClient {
 		return true;
 	}
 
-	private function has_allowed_query( mixed $query, string $decoded_path ): bool {
+	private function has_allowed_query( #[SensitiveParameter] mixed $query, string $decoded_path ): bool {
 		if ( null === $query ) {
 			return true;
 		}

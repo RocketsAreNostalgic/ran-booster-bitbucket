@@ -37,13 +37,10 @@ final class BitbucketProviderMetadataTest extends TestCase {
 		self::assertNull( $metadata->extension->version );
 		self::assertSame( 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket', $metadata->extension->homepage_url );
 		self::assertSame( 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues', $metadata->extension->support_url );
-		self::assertSame( 'Bitbucket', $metadata->extension->short_label );
 		self::assertSame( '0 0 24 24', $metadata->extension->icon_view_box );
-		self::assertSame( '#0052cc', $metadata->extension->primary_color );
-		self::assertSame( '#2684ff', $metadata->extension->secondary_color );
-		self::assertIsArray( $metadata->extension->icon_paths );
-		self::assertCount( 1, $metadata->extension->icon_paths );
-		self::assertIsString( $metadata->extension->icon_paths[0] );
+		self::assertSame( '#1868db', $metadata->extension->primary_color );
+		self::assertSame( '#10364e', $metadata->extension->secondary_color );
+		self::assertNull( $metadata->extension->icon_paths );
 
 		$setup = $metadata->admin?->setup;
 		self::assertNotNull( $setup );

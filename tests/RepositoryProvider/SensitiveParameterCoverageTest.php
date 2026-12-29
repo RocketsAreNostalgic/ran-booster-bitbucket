@@ -6,9 +6,13 @@ namespace RAN\Booster\Bitbucket\Tests\RepositoryProvider;
 
 use FilesystemIterator;
 use PHPUnit\Framework\TestCase;
+use RAN\Booster\Bitbucket\BitbucketApiClient;
+use RAN\Booster\Bitbucket\BitbucketApiException;
 use RAN\Booster\Bitbucket\BitbucketCredential;
 use RAN\Booster\Bitbucket\BitbucketCredentialException;
 use RAN\Booster\Bitbucket\BitbucketCredentialPolicy;
+use RAN\Booster\Bitbucket\BitbucketReleases;
+use RAN\Booster\Bitbucket\BitbucketRepositoryBrowser;
 use RAN\Booster\Bitbucket\BitbucketWebhookPolicy;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -31,18 +35,33 @@ final class SensitiveParameterCoverageTest extends TestCase {
 	 * @var array<class-string, array<string, list<string>>>
 	 */
 	private const EXPLICIT_SENSITIVE_PARAMETERS = array(
-		BitbucketCredential::class       => array(
+		BitbucketApiClient::class         => array(
+			'get'                       => array( 'url', 'credential' ),
+			'parse_retry_after'         => array( 'response' ),
+			'parse_rate_limit_reset_at' => array( 'response' ),
+			'assert_allowed_url'        => array( 'url' ),
+			'has_allowed_query'         => array( 'query' ),
+		),
+		BitbucketCredential::class        => array(
 			'__construct'   => array( 'email', 'token' ),
 			'from_material' => array( 'email', 'token' ),
 			'authorize'     => array( 'arguments' ),
 			'__unserialize' => array( 'data' ),
 		),
-		BitbucketCredentialPolicy::class => array(
+		BitbucketCredentialPolicy::class  => array(
 			'normalize_credential'          => array( 'metadata', 'secret' ),
 			'credential_from_constants'     => array( 'constants' ),
 			'validate_submitted_credential' => array( 'metadata', 'secret' ),
 		),
-		BitbucketWebhookPolicy::class    => array(
+		BitbucketReleases::class          => array(
+			'request_raw'           => array( 'url', 'credential' ),
+			'assert_collection_url' => array( 'url' ),
+		),
+		BitbucketRepositoryBrowser::class => array(
+			'request'                    => array( 'url', 'credential' ),
+			'assert_collection_page_url' => array( 'url' ),
+		),
+		BitbucketWebhookPolicy::class     => array(
 			'normalize_webhook' => array( 'secret' ),
 		),
 	);
@@ -158,6 +177,11 @@ final class SensitiveParameterCoverageTest extends TestCase {
 					)
 				);
 			},
+			'BitbucketApiClient::get'                   => static function () use ( $token_canary ): void {
+				( new BitbucketApiClient() )->get(
+					'https://api.bitbucket.org/2.0/repositories/acme?token=' . $token_canary
+				);
+			},
 			'BitbucketWebhookPolicy::normalize_webhook' => static function () use ( $secret_canary ): void {
 				( new BitbucketWebhookPolicy() )->normalize_webhook(
 					array(
@@ -177,7 +201,7 @@ final class SensitiveParameterCoverageTest extends TestCase {
 			try {
 				$trigger();
 				self::fail( 'Expected exception from ' . $context );
-			} catch ( BitbucketCredentialException | RuntimeException $exception ) {
+			} catch ( BitbucketApiException | BitbucketCredentialException | RuntimeException $exception ) {
 				foreach ( $canaries as $canary ) {
 					self::assertStringNotContainsString( $canary, $exception->getMessage(), $context );
 				}

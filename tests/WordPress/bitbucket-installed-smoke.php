@@ -147,12 +147,10 @@ if ( ! $metadata->extension instanceof RAN\Extension\ExtensionMetadata
 	|| $expected_version !== $metadata->extension->version
 	|| 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket' !== $metadata->extension->homepage_url
 	|| 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues' !== $metadata->extension->support_url
-	|| 'Bitbucket' !== $metadata->extension->short_label
 	|| '0 0 24 24' !== $metadata->extension->icon_view_box
-	|| '#0052cc' !== $metadata->extension->primary_color
-	|| '#2684ff' !== $metadata->extension->secondary_color
-	|| ! is_array( $metadata->extension->icon_paths )
-	|| 1 !== count( $metadata->extension->icon_paths )
+	|| '#1868db' !== $metadata->extension->primary_color
+	|| '#10364e' !== $metadata->extension->secondary_color
+	|| null !== $metadata->extension->icon_paths
 	|| 'https://support.atlassian.com/bitbucket-cloud/docs/deploy-build-artifacts-to-bitbucket-downloads/' !== $metadata->admin?->setup?->releases_documentation_url
 ) {
 	throw new RuntimeException( 'The installed Bitbucket provider metadata contract is invalid.' );
