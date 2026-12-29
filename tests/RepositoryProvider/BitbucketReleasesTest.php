@@ -146,7 +146,7 @@ final class BitbucketReleasesTest extends TestCase {
 		self::assertSame( '2026-06-18T15:58:37Z', $result['candidates'][1]['published_at'] );
 		self::assertSame( 'https://bitbucket.org/acme/my-plugin/src/v1.2.0', $result['candidates'][1]['details_url'] );
 		self::assertSame( array( 'my-plugin-1.2.0.zip' ), $result['candidates'][1]['expected_asset_names'] ?? null );
-		self::assertSame( 'my-plugin-1.2.0.zip@54321:2026-06-18T15:58:37Z', $result['candidates'][1]['artifact_identity'] ?? null );
+		self::assertSame( 'my-plugin-1.2.0.zip@54321:2026-06-18T15:58:37.55Z', $result['candidates'][1]['artifact_identity'] ?? null );
 		self::assertArrayHasKey( 'artifact_sha256', $result['candidates'][1] );
 		self::assertNull( $result['candidates'][1]['artifact_sha256'] ?? null );
 	}
@@ -204,7 +204,7 @@ final class BitbucketReleasesTest extends TestCase {
 		self::assertSame( 'https://bitbucket.org/acme/my-plugin/src/v2.0.0', $resolved['details_url'] );
 		self::assertSame( self::COMMIT, $resolved['commit_identity'] );
 		self::assertSame( 'my-plugin-2.0.0.zip', $resolved['artifact_filename'] );
-		self::assertSame( 'my-plugin-2.0.0.zip@102400:2026-08-10T12:30:00Z', $resolved['artifact_identity'] );
+		self::assertSame( 'my-plugin-2.0.0.zip@102400:2026-08-10T12:30:00.123456Z', $resolved['artifact_identity'] );
 		self::assertSame( 102400, $resolved['artifact_size'] );
 		self::assertNull( $resolved['artifact_sha256'] );
 		self::assertSame(
@@ -249,7 +249,7 @@ final class BitbucketReleasesTest extends TestCase {
 		$resolve_redirect = array( 'RAN\\WPReleaseUpdater\\V1\\Provider\\HttpTransferPolicy', 'resolve_redirect' );
 		self::assertTrue( is_callable( $resolve_redirect ) );
 
-		$s3_target   = 'https://bbuseruploads.s3.amazonaws.com/workspace-uuid/downloads/asset-uuid/my-plugin-2.0.0.zip?Signature=test&Expires=1798454341';
+		$s3_target   = 'https://bbuseruploads.s3.amazonaws.com/workspace-uuid/downloads/asset-uuid/my-plugin-2.0.0.zip?Signature=test&Expires=' . ( time() + 3600 );
 		$s3_redirect = $resolve_redirect(
 			$download['url'],
 			$s3_target,
@@ -285,7 +285,7 @@ final class BitbucketReleasesTest extends TestCase {
 								array(
 									'name'       => 'my-plugin-2.0.0.zip',
 									'size'       => 102400,
-									'created_on' => '2026-08-10T12:30:00+00:00',
+									'created_on' => '2026-08-10T12:30:00.123456+00:00',
 								),
 							),
 						)
@@ -300,7 +300,7 @@ final class BitbucketReleasesTest extends TestCase {
 								array(
 									'name'       => 'my-plugin-2.0.0.zip',
 									'size'       => 102400,
-									'created_on' => '2026-08-10T12:35:00+00:00',
+									'created_on' => '2026-08-10T12:30:00.987654+00:00',
 								),
 							),
 						)
@@ -313,7 +313,43 @@ final class BitbucketReleasesTest extends TestCase {
 		$first    = $releases->resolve_release( $repository, 'v2.0.0', 'v2.0.0' );
 		$second   = $releases->resolve_release( $repository, 'v2.0.0', 'v2.0.0' );
 
+		self::assertSame( 'my-plugin-2.0.0.zip@102400:2026-08-10T12:30:00.123456Z', $first['artifact_identity'] );
+		self::assertSame( 'my-plugin-2.0.0.zip@102400:2026-08-10T12:30:00.987654Z', $second['artifact_identity'] );
 		self::assertNotSame( $first['artifact_identity'], $second['artifact_identity'] );
+
+		$this->queue(
+			array(
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(
+								array(
+									'name'       => 'my-plugin-2.0.0.zip',
+									'size'       => 102400,
+									'created_on' => '2026-08-10T12:30:00.123456+00:00',
+								),
+							),
+						)
+					)
+				),
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(
+								array(
+									'name' => 'v2.0.0',
+								),
+							),
+						)
+					)
+				),
+			)
+		);
+		$listed = $releases->list_releases( $repository, array(), true );
+		self::assertSame( '2026-08-10T12:30:00Z', $listed['candidates'][0]['published_at'] ?? null );
+		self::assertSame( 'my-plugin-2.0.0.zip@102400:2026-08-10T12:30:00.123456Z', $listed['candidates'][0]['artifact_identity'] ?? null );
 	}
 
 	public function test_resolve_release_rejects_unversioned_slug_zip_and_ambiguous_duplicates(): void {

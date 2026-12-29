@@ -128,7 +128,7 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 					$artifact_identity = self::build_artifact_identity(
 						$matched[0]['name'],
 						$matched[0]['size'],
-						$matched[0]['created_on']
+						$matched[0]['artifact_created_on']
 					);
 					if ( null !== $artifact_identity ) {
 						$candidate['artifact_identity'] = $artifact_identity;
@@ -221,7 +221,7 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 		}
 
 		$asset             = $matched[0];
-		$artifact_identity = self::build_artifact_identity( $asset['name'], $asset['size'], $asset['created_on'] );
+		$artifact_identity = self::build_artifact_identity( $asset['name'], $asset['size'], $asset['artifact_created_on'] );
 		$details_url       = $this->release_details_url( $repository, $tag );
 		if ( null === $artifact_identity || '' === $details_url ) {
 			throw RepositoryReleaseRejected::for_reason( 'release_invalid' );
@@ -286,7 +286,7 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 
 	/**
 	 * @param array{limited: bool, remaining: ?int, reset_at: ?int, retry_after: ?int} $rate_limit
-	 * @return array{downloads: list<array{name: string, size: int, created_on: string}>, exhausted: bool}
+	 * @return array{downloads: list<array{name: string, size: int, created_on: string, artifact_created_on: string}>, exhausted: bool}
 	 */
 	private function fetch_downloads(
 		string $workspace,
@@ -316,15 +316,16 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 			) {
 				continue;
 			}
-			$created_on = self::normalize_utc_timestamp( $item['created_on'] );
-			if ( null === $created_on || ! self::is_safe_zip_filename( $item['name'] ) ) {
+			$timestamps = self::normalize_utc_timestamps( $item['created_on'] );
+			if ( null === $timestamps || ! self::is_safe_zip_filename( $item['name'] ) ) {
 				continue;
 			}
 
 			$downloads[] = array(
-				'name'       => $item['name'],
-				'size'       => $item['size'],
-				'created_on' => $created_on,
+				'name'                => $item['name'],
+				'size'                => $item['size'],
+				'created_on'          => $timestamps['published_at'],
+				'artifact_created_on' => $timestamps['identity'],
 			);
 		}
 
@@ -511,8 +512,8 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 	}
 
 	/**
-	 * @param list<array{name: string, size: int, created_on: string}> $downloads
-	 * @return list<array{name: string, size: int, created_on: string}>
+	 * @param list<array{name: string, size: int, created_on: string, artifact_created_on: string}> $downloads
+	 * @return list<array{name: string, size: int, created_on: string, artifact_created_on: string}>
 	 */
 	private function matching_downloads( string $repo_slug, string $tag, string $version, array $downloads ): array {
 		$stripped_tag   = str_starts_with( $tag, 'v' ) ? substr( $tag, 1 ) : $tag;
@@ -534,7 +535,7 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 		return $matches;
 	}
 
-	/** @param list<array{name: string, size: int, created_on: string}> $downloads */
+	/** @param list<array{name: string, size: int, created_on: string, artifact_created_on: string}> $downloads */
 	private function has_unversioned_slug_archive( string $repo_slug, array $downloads ): bool {
 		$unversioned = $repo_slug . '.zip';
 		foreach ( $downloads as $download ) {
@@ -676,18 +677,27 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 		return $candidate;
 	}
 
-	private static function normalize_utc_timestamp( string $raw ): ?string {
-		if ( 1 !== preg_match( '/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})\z/D', $raw ) ) {
+	/** @return array{published_at: string, identity: string}|null */
+	private static function normalize_utc_timestamps( string $raw ): ?array {
+		if ( 1 !== preg_match( '/\A(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})\z/D', $raw, $matches ) ) {
 			return null;
 		}
-		$without_fraction = (string) preg_replace( '/\.\d+(?=(?:Z|[+-]\d{2}:\d{2})\z)/', '', $raw );
+		$fraction         = $matches[2];
+		$without_fraction = $matches[1] . $matches[3];
 		$parsed           = DateTimeImmutable::createFromFormat( '!' . DATE_ATOM, $without_fraction );
 		$errors           = DateTimeImmutable::getLastErrors();
 		if ( false === $parsed || ( is_array( $errors ) && ( 0 < $errors['warning_count'] || 0 < $errors['error_count'] ) ) ) {
 			return null;
 		}
 
-		return $parsed->setTimezone( new DateTimeZone( 'UTC' ) )->format( 'Y-m-d\TH:i:s\Z' );
+		$utc_whole        = $parsed->setTimezone( new DateTimeZone( 'UTC' ) )->format( 'Y-m-d\TH:i:s' );
+		$trimmed_fraction = '' !== $fraction ? rtrim( $fraction, '0' ) : '';
+		$identity_suffix  = '.' === $trimmed_fraction ? '' : $trimmed_fraction;
+
+		return array(
+			'published_at' => $utc_whole . 'Z',
+			'identity'     => $utc_whole . $identity_suffix . 'Z',
+		);
 	}
 
 	private static function build_artifact_identity( string $filename, int $size, string $created_on_utc ): ?string {

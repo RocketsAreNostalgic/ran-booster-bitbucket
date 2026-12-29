@@ -275,7 +275,7 @@ if ( ! is_string( $release_payload ) || '' === $release_payload ) {
 	throw new RuntimeException( 'Unable to read temporary release smoke archive bytes.' );
 }
 $release_payload_bytes = strlen( $release_payload );
-$release_s3_url        = 'https://bbuseruploads.s3.amazonaws.com/5a314489-3bbb-4914-9568-01ee989751e1/downloads/asset-id/ran-booster-fixture-public-plugin-1.0.0.zip?Signature=test&Expires=1798454341';
+$release_s3_url        = 'https://bbuseruploads.s3.amazonaws.com/5a314489-3bbb-4914-9568-01ee989751e1/downloads/asset-id/ran-booster-fixture-public-plugin-1.0.0.zip?Signature=test&Expires=' . ( time() + 3600 );
 $release_hops          = array();
 $release_transport     = static function ( mixed $response, array $arguments, string $url ) use ( &$release_hops, $release_payload, $release_payload_bytes, $release_s3_url ): array {
 	unset( $response );
