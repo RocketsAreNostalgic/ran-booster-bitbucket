@@ -19,16 +19,17 @@ Booster installation. It supports public and private repository discovery,
 Atlassian User API token and resource-scoped Access Token (Repository, Project,
 and Workspace) credential validation, archive preparation (with User API tokens
 for private branch ZIPs), published releases over Bitbucket Downloads and Tags,
-webhook handling and diagnostics. Its add-on-owned Documentation guide covers
-token permissions, `RAN_BOOSTER_BB_TOKEN` constant formats, package connection,
+webhook handling, repository webhook lifecycle management and diagnostics. Its
+add-on-owned Documentation guide covers token permissions,
+`RAN_BOOSTER_BB_TOKEN` constant formats, package connection, Booster-managed and
 manual webhook setup, Transporter recovery, deactivation and support.
 
 This free official add-on is distributed as a verified GitHub release artifact,
 not through WordPress.org. It also serves as the production-shaped reference for
 maintained provider extensions. It performs no provider registration or remote calls when RAN
-Booster Provider API 17 or Add-on API 18 is absent or incompatible. The optional
-webhook lifecycle management capability is not yet implemented; use the
-included manual Bitbucket webhook guidance.
+Booster Provider API 17 or Add-on API 18 is absent or incompatible. Optional
+repository webhook lifecycle management uses a dedicated Bitbucket Cloud
+credential with Webhooks permissions; manual webhook setup remains available.
 
 == Installation ==
 

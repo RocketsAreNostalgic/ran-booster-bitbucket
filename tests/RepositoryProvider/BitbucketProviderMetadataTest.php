@@ -12,6 +12,7 @@ use RAN\Booster\Bitbucket\BitbucketCredentialValidator;
 use RAN\Booster\Bitbucket\BitbucketProvider;
 use RAN\Booster\Bitbucket\BitbucketReleases;
 use RAN\Booster\Bitbucket\BitbucketRepositoryBrowser;
+use RAN\Booster\Bitbucket\BitbucketWebhookLifecycle;
 use RAN\Booster\Bitbucket\BitbucketWebhookNormalizer;
 use RAN\Extension\ExtensionMetadata;
 use RAN\RepositoryProvider\AuthenticatedWebhookDeliveryEvidence;
@@ -97,7 +98,7 @@ final class BitbucketProviderMetadataTest extends TestCase {
 		self::assertTrue( $reflection->implementsInterface( RepositoryBrowser::class ) );
 		self::assertTrue( $reflection->implementsInterface( RepositoryPathInspector::class ) );
 		self::assertTrue( $reflection->implementsInterface( RepositoryReleaseSupport::class ) );
-		self::assertFalse( $reflection->implementsInterface( RepositoryWebhookLifecycle::class ) );
+		self::assertTrue( $reflection->implementsInterface( RepositoryWebhookLifecycle::class ) );
 		self::assertSame(
 			'https://bitbucket.org/acme/plugin/admin/webhooks',
 			$provider->get_webhook_policy()->repository_webhook_settings_url( 'acme/plugin' )
@@ -132,7 +133,8 @@ final class BitbucketProviderMetadataTest extends TestCase {
 					static fn (): bool => false
 				)
 			),
-			new BitbucketReleases( $loader, $api )
+			new BitbucketReleases( $loader, $api ),
+			new BitbucketWebhookLifecycle( $loader, $api )
 		);
 	}
 }

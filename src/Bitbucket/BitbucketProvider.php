@@ -30,14 +30,17 @@ use RAN\RepositoryProvider\RepositoryPathInspector;
 use RAN\RepositoryProvider\RepositoryProvider;
 use RAN\RepositoryProvider\RepositoryReference;
 use RAN\RepositoryProvider\RepositoryReleaseSupport;
+use RAN\RepositoryProvider\RepositoryWebhookLifecycle;
+use RAN\RepositoryProvider\RepositoryWebhookOperationResult;
 use RAN\RepositoryProvider\WebhookEnvelope;
 use RAN\RepositoryProvider\WebhookNormalizer;
 use RAN\RepositoryProvider\WebhookRequest;
+use SensitiveParameter;
 
 /**
- * Bitbucket Cloud repository provider implementing Provider API 17 discovery, path inspection, archives, webhooks, and published releases.
+ * Bitbucket Cloud repository provider implementing Provider API 17 discovery, path inspection, archives, webhooks, webhook lifecycle, and published releases.
  */
-final readonly class BitbucketProvider implements RepositoryProvider, RepositoryPathInspector, CredentialValidator, RepositoryBrowser, WebhookNormalizer, ProviderCredentialPolicySupplier, RepositoryReleaseSupport {
+final readonly class BitbucketProvider implements RepositoryProvider, RepositoryPathInspector, CredentialValidator, RepositoryBrowser, WebhookNormalizer, ProviderCredentialPolicySupplier, RepositoryReleaseSupport, RepositoryWebhookLifecycle {
 
 	private const RELEASES_DOCUMENTATION_URL = 'https://support.atlassian.com/bitbucket-cloud/docs/deploy-build-artifacts-to-bitbucket-downloads/';
 
@@ -50,7 +53,8 @@ final readonly class BitbucketProvider implements RepositoryProvider, Repository
 		private BitbucketRepositoryBrowser $browser,
 		private BitbucketArchivePreparer $archives,
 		private BitbucketWebhookNormalizer $webhooks,
-		private BitbucketReleases $releases
+		private BitbucketReleases $releases,
+		private BitbucketWebhookLifecycle $webhook_lifecycle
 	) {
 		$this->diagnostics       = new BitbucketDiagnostics( $credential_validator, $browser );
 		$this->credential_policy = new BitbucketCredentialPolicy();
@@ -82,7 +86,7 @@ final readonly class BitbucketProvider implements RepositoryProvider, Repository
 					),
 				),
 				new ProviderSetupMetadata(
-					'Public repositories need no token. A saved Bitbucket Cloud API token may be selected as the default identity for public repository lookup across workspaces; use a dedicated, expiring token with only Repositories: Read (read:repository:bitbucket). For private repositories, choose either an Atlassian API token (account email and workspace; supports private branch tracking and Published Releases) or a resource-scoped Repository, Project, or Workspace Access Token (narrowest Bearer scope for browsing, path checks, and Published Releases). Bitbucket Cloud does not support resource-scoped access tokens for private branch ZIP downloads: use an Atlassian API token for private branch tracking, or switch the package to Published Releases. Published releases on Bitbucket Cloud use repository Downloads, which requires a Bitbucket Cloud Standard or Premium plan; Branch tracking works on Free plans. Do not add Webhooks, Pull requests, Projects, Pipelines, Runners, Issues, SSH keys or any Write, Admin or Delete permission: Booster only reads repository data and archives, and does not create provider webhooks. App passwords are not supported. Choose an expiry that suits your policy and replace the token before it expires.',
+					'Public repositories need no token. A saved Bitbucket Cloud API token may be selected as the default identity for public repository lookup across workspaces; use a dedicated, expiring token with only Repositories: Read (read:repository:bitbucket). For private repositories, choose either an Atlassian API token (account email and workspace; supports private branch tracking and Published Releases) or a resource-scoped Repository, Project, or Workspace Access Token (narrowest Bearer scope for browsing, path checks, and Published Releases). Bitbucket Cloud does not support resource-scoped access tokens for private branch ZIP downloads: use an Atlassian API token for private branch tracking, or switch the package to Published Releases. Published releases on Bitbucket Cloud use repository Downloads, which requires a Bitbucket Cloud Standard or Premium plan; Branch tracking works on Free plans. Keep repository read credentials read-only; if you choose to let Booster manage repository webhooks, create a separate credential with Repositories: Read and Webhooks read/write permissions (read:repository:bitbucket, read:webhook:bitbucket, write:webhook:bitbucket, delete:webhook:bitbucket for API tokens, or Repository read and Webhooks read/write on Access Tokens) rather than broadening an existing read-only credential. Do not add Pull requests, Projects, Pipelines, Runners, Issues, SSH keys or any repository Write, Admin or Delete permission. App passwords are not supported. Choose an expiry that suits your policy and replace the token before it expires.',
 					array(
 						array(
 							'label' => 'Create a Bitbucket Cloud API token',
@@ -180,6 +184,22 @@ final readonly class BitbucketProvider implements RepositoryProvider, Repository
 
 	public function normalize_webhook( WebhookRequest $request ): WebhookEnvelope {
 		return $this->webhooks->normalize_webhook( $request );
+	}
+
+	public function upsert( string $repository_id, string $repository, string $callback_url, ?string $credential_profile_id, #[SensitiveParameter] string $signing_secret ): RepositoryWebhookOperationResult {
+		return $this->webhook_lifecycle->upsert( $repository_id, $repository, $callback_url, $credential_profile_id, $signing_secret );
+	}
+
+	public function check( string $repository_id, string $repository, string $callback_url, ?string $credential_profile_id ): RepositoryWebhookOperationResult {
+		return $this->webhook_lifecycle->check( $repository_id, $repository, $callback_url, $credential_profile_id );
+	}
+
+	public function ping( string $repository_id, string $repository, string $callback_url, ?string $credential_profile_id ): RepositoryWebhookOperationResult {
+		return $this->webhook_lifecycle->ping( $repository_id, $repository, $callback_url, $credential_profile_id );
+	}
+
+	public function delete( string $repository_id, string $repository, string $callback_url, ?string $credential_profile_id ): RepositoryWebhookOperationResult {
+		return $this->webhook_lifecycle->delete( $repository_id, $repository, $callback_url, $credential_profile_id );
 	}
 
 	public function expected_update_uri( RepositoryReference $repository ): string {

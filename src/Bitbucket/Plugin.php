@@ -46,13 +46,15 @@ final class Plugin {
 				$archives          = new BitbucketArchivePreparer( $loader, $api, $operation_allowed );
 				$webhooks          = new BitbucketWebhookNormalizer( $delivery_evidence );
 				$releases          = new BitbucketReleases( $loader, $api, $operation_allowed );
+				$webhook_lifecycle = new BitbucketWebhookLifecycle( $loader, $api, $operation_allowed );
 
 				return new BitbucketProvider(
 					new BitbucketCredentialValidator( $loader, $api ),
 					$browser,
 					$archives,
 					$webhooks,
-					$releases
+					$releases,
+					$webhook_lifecycle
 				);
 			}
 		);

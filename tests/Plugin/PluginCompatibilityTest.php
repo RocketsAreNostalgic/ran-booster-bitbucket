@@ -255,7 +255,7 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertSame( 200, $result['navigation_slot'] );
 		self::assertSame( 0, $result['credential_store_reads'] );
 		self::assertSame( array( true ), $result['implements_release_capabilities'] );
-		self::assertFalse( $result['implements_webhook_lifecycle'] );
+		self::assertTrue( $result['implements_webhook_lifecycle'] );
 		self::assertSame(
 			array(
 				'workspace'  => false,
@@ -300,7 +300,7 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertSame( 200, $result['navigation_slot'] );
 		self::assertSame( 0, $result['credential_store_reads'] );
 		self::assertSame( array( true ), $result['implements_release_capabilities'] );
-		self::assertFalse( $result['implements_webhook_lifecycle'] );
+		self::assertTrue( $result['implements_webhook_lifecycle'] );
 		self::assertSame(
 			array(
 				'workspace'  => false,
@@ -365,7 +365,8 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertStringContainsString( 'cannot enumerate or read another provider’s credentials', $guide );
 		self::assertStringContainsString( 'not confidentiality from hostile PHP', $guide );
 		self::assertStringContainsString( 'Connect a package', $guide );
-		self::assertStringContainsString( 'Set up Push-to-Deploy manually', $guide );
+		self::assertStringContainsString( 'Set up Push-to-Deploy', $guide );
+		self::assertStringContainsString( 'dedicated credential with Bitbucket Cloud Webhooks permissions', $guide );
 		self::assertStringContainsString( 'Move or recover a package with Transporter', $guide );
 		self::assertStringContainsString( 'import the copied material, use a saved Bitbucket credential on that site, or leave its packages unchanged', $guide );
 		self::assertStringContainsString( 'There is no credential or anonymous fallback', $guide );

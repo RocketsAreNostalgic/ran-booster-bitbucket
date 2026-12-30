@@ -13,6 +13,7 @@ use RAN\Booster\Bitbucket\BitbucketArchivePreparer;
 use RAN\Booster\Bitbucket\BitbucketCredentialLoader;
 use RAN\Booster\Bitbucket\BitbucketCredentialValidationTransportError;
 use RAN\Booster\Bitbucket\BitbucketRepositoryBrowser;
+use RAN\Booster\Bitbucket\BitbucketWebhookLifecycle;
 use RAN\Booster\Bitbucket\BitbucketWebhookNormalizer;
 use RAN\Booster\Bitbucket\BitbucketProvider;
 use RAN\Booster\Bitbucket\BitbucketReleases;
@@ -90,7 +91,8 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 					static fn (): bool => false
 				)
 			),
-			new BitbucketReleases( $loader, $api )
+			new BitbucketReleases( $loader, $api ),
+			new BitbucketWebhookLifecycle( $loader, $api )
 		);
 
 		self::assertInstanceOf( RepositoryBrowser::class, $provider );
@@ -975,7 +977,8 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 					static fn (): bool => false
 				)
 			),
-			new BitbucketReleases( $loader, $api )
+			new BitbucketReleases( $loader, $api ),
+			new BitbucketWebhookLifecycle( $loader, $api )
 		);
 		self::assertInstanceOf( RepositoryPathInspector::class, $provider );
 

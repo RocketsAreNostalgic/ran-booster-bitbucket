@@ -17,6 +17,7 @@ use RAN\Booster\Bitbucket\BitbucketCredentialValidator;
 use RAN\Booster\Bitbucket\BitbucketProvider;
 use RAN\Booster\Bitbucket\BitbucketReleases;
 use RAN\Booster\Bitbucket\BitbucketRepositoryBrowser;
+use RAN\Booster\Bitbucket\BitbucketWebhookLifecycle;
 use RAN\Booster\Bitbucket\BitbucketWebhookNormalizer;
 use RAN\RepositoryProvider\AuthenticatedWebhookDeliveryEvidence;
 use RAN\RepositoryProvider\CredentialValidationResult;
@@ -56,7 +57,8 @@ final class BitbucketCredentialValidatorTest extends TestCase {
 					static fn (): bool => false
 				)
 			),
-			releases: new BitbucketReleases( $loader, $api )
+			releases: new BitbucketReleases( $loader, $api ),
+			webhook_lifecycle: new BitbucketWebhookLifecycle( $loader, $api )
 		);
 		$result   = $provider->validate_credential( 'profile' );
 		$requests = \RAN\Booster\Bitbucket\bitbucket_credential_validation_http_requests();

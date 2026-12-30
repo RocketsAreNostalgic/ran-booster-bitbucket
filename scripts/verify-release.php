@@ -282,7 +282,7 @@ if ( ! str_contains( $security, '/security/advisories/new' ) ) {
 
 foreach ( array(
 	'Repositories: Read (read:repository:bitbucket)',
-	'Set up Push-to-Deploy manually',
+	'Set up Push-to-Deploy',
 	'Move or recover a package with Transporter',
 	'There is no credential or anonymous fallback',
 	'does not remove, revoke or rotate the source API token',

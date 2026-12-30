@@ -38,9 +38,7 @@ messages, branch names, release notes, source, and docs. Editing a post doesn't 
   host-protocol published releases via `RepositoryReleaseSupport` (implemented over Bitbucket Cloud
   Tags + Downloads). Diagnostics retain bounded typed results; do not add a general logging channel
   or local fallback.
-- Bitbucket does not claim the optional `RepositoryWebhookLifecycle` capability. Keep its existing
-  provider behavior unchanged until a separately reviewed provider implementation proves those
-  operations.
+- Bitbucket implements the optional `RepositoryWebhookLifecycle` capability (version 4) backed by Core's `StatelessWebhookLifecycleRunner`, supporting Atlassian User API tokens and resource-scoped Access Tokens, lossless `{uuid}` <-> lowercase RFC-4122 `hook_id` mapping, and honest `ping_unsupported` with zero remote calls because Bitbucket Cloud has no remote webhook ping endpoint. Keep repository read credentials read-only and use a dedicated credential with Bitbucket Cloud Webhooks permissions when opting into Booster-managed webhooks.
 - On a missing or incompatible Core, register no provider, make no remote calls, and render only the
   safe administrator compatibility notice.
 - The add-on may intentionally use public RAN Booster runtime classes through Core's shipped
@@ -89,7 +87,7 @@ messages, branch names, release notes, source, and docs. Editing a post doesn't 
   locals are enforced, and the standalone-variable diagnostic exemption stays restricted to the
   guarded bootstrap, installed-site, and CLI files. Product source retains only the occurrence-local
   `base64_encode` exception for Bitbucket HTTP Basic credentials; the HTTP `.stub` retains only its
-  exact `wp_remote_get` prefix exception. PHPStan blocks at level 8 for both production and
+  exact `wp_remote_get` and `wp_remote_request` prefix exceptions. PHPStan blocks at level 8 for both production and
   root-discovered development PHP (excluding already-covered production paths, dependencies, and
   generated roles) with no baseline or broad ignore list; fixture symbols never enter the product
   profile. Narrow occurrence-local annotations for locked PHPStan discovery internals and JSON type

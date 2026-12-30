@@ -140,7 +140,7 @@ $metadata = $provider->get_metadata();
 if ( 'bb' !== $metadata->code->value
 	|| ! $provider instanceof RAN\RepositoryProvider\RepositoryPathInspector
 	|| ! $provider instanceof RAN\RepositoryProvider\RepositoryReleaseSupport
-	|| $provider instanceof RAN\RepositoryProvider\RepositoryWebhookLifecycle
+	|| ! $provider instanceof RAN\RepositoryProvider\RepositoryWebhookLifecycle
 ) {
 	throw new RuntimeException( 'The installed Bitbucket provider capability contract is invalid.' );
 }
@@ -163,6 +163,29 @@ if ( RAN\RepositoryProvider\ProviderDiagnosticResult::PASSED !== $diagnostic->st
 	|| 'bb.webhook.delivery_verified' !== $diagnostic->code
 ) {
 	throw new RuntimeException( 'The installed Bitbucket authenticated-delivery diagnostic is unavailable.' );
+}
+
+$webhook_lifecycle = $registry->require_capability( 'bb', RAN\RepositoryProvider\RepositoryWebhookLifecycle::class );
+$ping_requests     = 0;
+$ping_guard        = static function ( mixed $response, array $arguments, string $url ) use ( &$ping_requests ): mixed {
+	unset( $arguments, $url );
+	++$ping_requests;
+
+	return $response;
+};
+add_filter( 'pre_http_request', $ping_guard, 10, 3 );
+try {
+	$ping_result = $webhook_lifecycle->ping(
+		'{5a314489-3bbb-4914-9568-01ee989751e1}',
+		'rocketsarenostalgic/ran-booster-fixture-public-plugin',
+		'https://example.test/wp-json/ran-booster/v1/webhooks/bb',
+		'smoke-profile'
+	);
+} finally {
+	remove_filter( 'pre_http_request', $ping_guard, 10 );
+}
+if ( 0 !== $ping_requests || 'failed' !== $ping_result->state() || 'ping_unsupported' !== $ping_result->code() ) {
+	throw new RuntimeException( 'The installed Bitbucket webhook lifecycle ping contract is invalid.' );
 }
 
 $allowed_hooks = array(
@@ -251,7 +274,19 @@ $sections = apply_filters(
 	admin_url( 'admin.php?page=ran-booster&tab=documentation' ),
 	'site'
 );
-if ( 1 !== count( $sections ) || 'ran-booster-documentation-bitbucket-cloud' !== ( $sections[0]['id'] ?? null ) ) {
+$section_ids = array_values(
+	array_filter(
+		array_map(
+			static fn ( mixed $section ): ?string => is_array( $section ) && is_string( $section['id'] ?? null ) ? $section['id'] : null,
+			is_array( $sections ) ? $sections : array()
+		)
+	)
+);
+sort( $section_ids );
+if ( array(
+	'ran-booster-documentation-bitbucket-cloud',
+	'ran-booster-repository-webhook-management-guide-bb',
+) !== $section_ids ) {
 	throw new RuntimeException( 'The installed Bitbucket documentation contribution is unavailable.' );
 }
 
