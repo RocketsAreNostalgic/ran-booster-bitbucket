@@ -13,10 +13,10 @@ use SensitiveParameter;
  */
 final readonly class BitbucketApiClient {
 
-	public const MAX_RETRY_AFTER              = 86400;
-	private const API_ORIGIN                  = 'https://api.bitbucket.org';
-	private const API_PATH                    = '/2.0/repositories/';
-	private const CREDENTIAL_QUERY_PARAMETERS = array(
+	public const MAX_RETRY_AFTER                  = 86400;
+	private const API_ORIGIN                      = 'https://api.bitbucket.org';
+	private const API_PATH                        = '/2.0/repositories/';
+	private const CREDENTIAL_QUERY_PARAMETERS     = array(
 		'access_token',
 		'api_key',
 		'api_token',
@@ -37,23 +37,19 @@ final readonly class BitbucketApiClient {
 		'token',
 		'username',
 	);
-	private const COLLECTION_QUERY_PARAMETERS = array(
-		'after',
-		'fields',
-		'page',
-		'pagelen',
-	);
-	private const TAG_COLLECTION_PARAMETERS   = array(
+	private const WORKSPACE_COLLECTION_PARAMETERS = array( 'after', 'fields', 'page', 'pagelen', 'q' );
+	private const COLLECTION_QUERY_PARAMETERS     = array( 'after', 'fields', 'page', 'pagelen' );
+	private const TAG_COLLECTION_PARAMETERS       = array(
 		'after',
 		'fields',
 		'page',
 		'pagelen',
 		'sort',
 	);
-	private const RESOURCE_QUERY_PARAMETERS   = array(
+	private const RESOURCE_QUERY_PARAMETERS       = array(
 		'fields',
 	);
-	private const SOURCE_META_PARAMETERS      = array( 'fields', 'format' );
+	private const SOURCE_META_PARAMETERS          = array( 'fields', 'format' );
 
 	private BoundedHttpClient $http;
 
@@ -296,6 +292,7 @@ final readonly class BitbucketApiClient {
 		}
 
 		$allowed_parameters = $this->allowed_query_parameters( $decoded_path );
+		$seen_q             = false;
 
 		foreach ( explode( '&', $query ) as $field ) {
 			$pair           = explode( '=', $field, 2 );
@@ -309,6 +306,13 @@ final readonly class BitbucketApiClient {
 			) {
 				return false;
 			}
+
+			if ( 'q' === $raw_key ) {
+				if ( $seen_q || ! isset( $pair[1] ) || 1 !== preg_match( '/\Aproject\.key="[A-Za-z0-9_]{1,64}"\z/D', rawurldecode( $pair[1] ) ) ) {
+					return false;
+				}
+				$seen_q = true;
+			}
 		}
 
 		return true;
@@ -319,7 +323,10 @@ final readonly class BitbucketApiClient {
 		$segments = explode( '/', substr( $decoded_path, strlen( self::API_PATH ) ) );
 		$count    = count( $segments );
 
-		if ( 1 === $count || 2 === $count ) {
+		if ( 1 === $count ) {
+			return self::WORKSPACE_COLLECTION_PARAMETERS;
+		}
+		if ( 2 === $count ) {
 			return self::COLLECTION_QUERY_PARAMETERS;
 		}
 

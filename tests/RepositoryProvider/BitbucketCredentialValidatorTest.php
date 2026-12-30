@@ -7,6 +7,7 @@ namespace RAN\Booster\Bitbucket\Tests\RepositoryProvider;
 require_once __DIR__ . '/BitbucketCredentialValidatorWordPressFunctions.php';
 require_once __DIR__ . '/BitbucketCredentialValidationSecretsStub.php';
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RAN\Booster\Bitbucket\BitbucketApiClient;
 use RAN\Booster\Bitbucket\BitbucketArchivePreparer;
@@ -469,6 +470,50 @@ final class BitbucketCredentialValidatorTest extends TestCase {
 			);
 			$this->assert_message_does_not_contain_credential_or_response_material( $result->get_display_message(), $body );
 		}
+	}
+
+	/** @return iterable<string, array{string, ?string, ?string, string, string}> */
+	public static function access_token_validation_cases(): iterable {
+		yield 'workspace' => array( 'workspace-access-token', null, null, 'https://api.bitbucket.org/2.0/repositories/acme?pagelen=1', '{"pagelen":1,"values":[]}' );
+		yield 'project' => array( 'project-access-token', 'project', 'PROJ_1', 'https://api.bitbucket.org/2.0/repositories/acme?pagelen=1&q=project.key%3D%22PROJ_1%22', '{"pagelen":1,"values":[]}' );
+		yield 'repository' => array( 'repository-access-token', 'repository', 'my-plugin', 'https://api.bitbucket.org/2.0/repositories/acme/my-plugin?fields=uuid%2Cfull_name', '{"uuid":"{repo-uuid}","full_name":"ACME/MY-PLUGIN"}' );
+	}
+
+	#[DataProvider( 'access_token_validation_cases' )]
+	public function test_validates_resource_scoped_access_tokens_with_bearer_header( string $kind, ?string $scope_key, ?string $scope_value, string $expected_url, string $body ): void {
+		$token   = 'ATCTT3xFfGF0ValidatorBearerCanary01';
+		$secrets = new BitbucketCredentialValidationSecretsStub( array( 'profile' => $this->access_token_material( $kind, $token, $scope_key, $scope_value ) ) );
+		\RAN\Booster\Bitbucket\bitbucket_credential_validation_http_reset( $this->response( 200, $body ) );
+		$result   = $this->validator( $secrets )->validate_credential( 'profile' );
+		$requests = \RAN\Booster\Bitbucket\bitbucket_credential_validation_http_requests();
+
+		self::assertTrue( $result->is_valid() );
+		self::assertCount( 1, $requests );
+		self::assertSame( $expected_url, $requests[0]['url'] );
+		self::assertSame( 'Bearer ' . $token, $requests[0]['arguments']['headers']['Authorization'] );
+		self::assertSame( 0, $requests[0]['arguments']['redirection'] );
+	}
+
+	public function test_repository_access_token_validation_rejects_mismatched_repository_payload(): void {
+		$secrets = new BitbucketCredentialValidationSecretsStub( array( 'profile' => $this->access_token_material( 'repository-access-token', 'ATCTT3xFfGF0ValidatorBearerCanary02', 'repository', 'my-plugin' ) ) );
+		foreach ( array( '{"values":[]}', '{"uuid":"","full_name":"acme/my-plugin"}', '{"uuid":"{id}","full_name":"acme/other"}' ) as $body ) {
+			\RAN\Booster\Bitbucket\bitbucket_credential_validation_http_reset( $this->response( 200, $body ) );
+			self::assertSame( CredentialValidationResult::INVALID_RESPONSE, $this->validator( $secrets )->validate_credential( 'profile' )->reason, $body );
+		}
+	}
+
+	/** @return array<string, mixed> */
+	private function access_token_material( string $kind, string $token, ?string $scope_key = null, ?string $scope_value = null ): array {
+		$configuration = array( 'workspace' => 'acme' );
+		if ( null !== $scope_key && null !== $scope_value ) {
+			$configuration[ $scope_key ] = $scope_value;
+		}
+		return array(
+			'provider'      => 'bb',
+			'kind'          => $kind,
+			'configuration' => $configuration,
+			'secret'        => $token,
+		);
 	}
 
 	/** @return array<string, mixed> */

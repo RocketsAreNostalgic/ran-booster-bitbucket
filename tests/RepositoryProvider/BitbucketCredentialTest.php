@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace RAN\Booster\Bitbucket\Tests\RepositoryProvider;
 
 use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RAN\Booster\Bitbucket\BitbucketCredential;
 use RAN\Booster\Bitbucket\BitbucketCredentialException;
+use RAN\Booster\Bitbucket\BitbucketCredentialPolicy;
 use ReflectionClass;
 use Throwable;
 
@@ -41,7 +43,13 @@ final class BitbucketCredentialTest extends TestCase {
 	public function test_debug_info_dumps_and_export_never_expose_secret_material_or_header(): void {
 		$credential = $this->synthetic_credential();
 
-		self::assertSame( array( 'workspace' => self::WORKSPACE ), $credential->__debugInfo() );
+		self::assertSame(
+			array(
+				'kind'      => 'api-token',
+				'workspace' => self::WORKSPACE,
+			),
+			$credential->__debugInfo()
+		);
 
 		ob_start();
 		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_dump -- Regression test verifying var_dump never leaks credential material.
@@ -122,6 +130,68 @@ final class BitbucketCredentialTest extends TestCase {
 
 		$copy = clone $credential;
 		unset( $copy );
+	}
+
+	/** @return iterable<string, array{string, ?string, ?string, bool, bool}> */
+	public static function access_token_cases(): iterable {
+		yield 'workspace' => array( 'workspace-access-token', null, null, true, true );
+		yield 'project' => array( 'project-access-token', 'PROJ_1', null, true, false );
+		yield 'repository' => array( 'repository-access-token', null, 'my-plugin', false, true );
+	}
+
+	#[DataProvider( 'access_token_cases' )]
+	public function test_access_tokens_emit_bearer_header_enforce_scope_and_redact_debug_info(
+		string $kind,
+		?string $project,
+		?string $repository,
+		bool $allows_other_repo,
+		bool $allows_other_project
+	): void {
+		$token      = 'ATCTT3xFfGF0SyntheticBearerCanary0001';
+		$credential = BitbucketCredential::from_material( self::WORKSPACE, null, $token, $kind, $project, $repository );
+		$arguments  = $credential->authorize( array( 'headers' => array( 'Accept' => 'application/json' ) ) );
+		$expected   = array_filter(
+			array(
+				'kind'       => $kind,
+				'workspace'  => self::WORKSPACE,
+				'project'    => $project,
+				'repository' => $repository,
+			),
+			static fn ( ?string $value ): bool => null !== $value
+		);
+
+		self::assertSame( $kind, $credential->get_kind() );
+		self::assertTrue( $credential->is_access_token() );
+		self::assertSame( $project, $credential->get_project() );
+		self::assertSame( $repository, $credential->get_repository() );
+		self::assertTrue( $credential->allows_repository( 'ACME-WORKSPACE', 'MY-PLUGIN' ) );
+		self::assertSame( $allows_other_repo, $credential->allows_repository( self::WORKSPACE, 'other-repo' ) );
+		self::assertFalse( $credential->allows_repository( 'other-workspace', 'my-plugin' ) );
+		self::assertTrue( $credential->allows_project( 'proj_1' ) );
+		self::assertSame( $allows_other_project, $credential->allows_project( 'OTHER' ) );
+		self::assertSame( 'Bearer ' . $token, $arguments['headers']['Authorization'] );
+		self::assertSame( $expected, $credential->__debugInfo() );
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export -- Regression test verifying var_export never leaks Bearer token material.
+		$exported = var_export( $credential, true );
+		self::assertStringNotContainsString( $token, $exported );
+		self::assertStringNotContainsString( 'Bearer ', $exported );
+	}
+
+	public function test_from_material_rejects_invalid_access_token_scopes_and_whitespace(): void {
+		foreach ( array(
+			array( self::WORKSPACE, self::EMAIL, 'ATCTT3xFfGF0Canary0001', BitbucketCredentialPolicy::KIND_WORKSPACE_ACCESS_TOKEN, null, null ),
+			array( self::WORKSPACE, null, 'ATCTT3 bad space', BitbucketCredentialPolicy::KIND_WORKSPACE_ACCESS_TOKEN, null, null ),
+			array( self::WORKSPACE, null, 'ATCTT3xFfGF0Canary0001', BitbucketCredentialPolicy::KIND_PROJECT_ACCESS_TOKEN, 'bad-key!', null ),
+			array( self::WORKSPACE, null, 'ATCTT3xFfGF0Canary0001', BitbucketCredentialPolicy::KIND_REPOSITORY_ACCESS_TOKEN, null, '../escape' ),
+			array( self::WORKSPACE, null, 'ATCTT3xFfGF0Canary0001', BitbucketCredentialPolicy::KIND_WORKSPACE_ACCESS_TOKEN, 'PROJ', null ),
+		) as $args ) {
+			try {
+				BitbucketCredential::from_material( ...$args );
+				self::fail( 'Expected BitbucketCredentialException.' );
+			} catch ( BitbucketCredentialException $exception ) {
+				self::assertSame( BitbucketCredentialException::NOT_USABLE, $exception->get_reason() );
+			}
+		}
 	}
 
 	private function synthetic_credential(): BitbucketCredential {

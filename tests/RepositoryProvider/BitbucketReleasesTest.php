@@ -787,6 +787,66 @@ final class BitbucketReleasesTest extends TestCase {
 		}
 	}
 
+	public function test_access_tokens_authenticate_releases_with_bearer_enforce_scope_and_strip_on_s3_redirect(): void {
+		$token    = 'ATCTT3xFfGF0ReleasesBearerCanary001';
+		$secrets  = new BitbucketRepositoryBrowserSecretsStub(
+			array(
+				'repo'    => $this->access_token( 'repository-access-token', $token, 'repository', 'my-plugin' ),
+				'project' => $this->access_token( 'project-access-token', $token, 'project', 'PROJ' ),
+			)
+		);
+		$releases = $this->releases( $secrets );
+
+		// Wrong repository slug fails closed before HTTP even on public reference.
+		$this->queue( array() );
+		try {
+			$releases->list_releases( new RepositoryReference( 'acme/other-plugin', self::REPOSITORY_UUID, false, 'repo' ) );
+			self::fail( 'Expected repository-access-token scope mismatch to fail before HTTP.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'permission_denied', $exception->failure->reason );
+			self::assertSame( array(), $this->requests() );
+		}
+
+		// Valid repository-access-token emits Bearer on API + lazy download authorizer and strips on S3 redirect.
+		$this->queue( array( $this->response( 200, $this->tag_body( 'v2.0.0', self::COMMIT, 'acme/my-plugin', self::REPOSITORY_UUID ) ), $this->response( 200, '{"values":[{"name":"my-plugin-2.0.0.zip","size":102400,"created_on":"2026-08-10T12:30:00Z"}]}' ) ) );
+		$resolved = $releases->resolve_release( new RepositoryReference( 'acme/my-plugin', self::REPOSITORY_UUID, true, 'repo' ), 'v2.0.0', 'v2.0.0' );
+		self::assertSame( 'Bearer ' . $token, $this->requests()[0]['arguments']['headers']['Authorization'] );
+		/** @var array<string, mixed> $download */
+		$download = $resolved['download'];
+		self::assertIsCallable( $download['authorize'] ?? null );
+		self::assertSame( array( 'Authorization' => 'Bearer ' . $token ), ( $download['authorize'] )( (string) ( $download['url'] ?? '' ) ) );
+
+		$policy_path = \ran_booster_bitbucket_certified_core_root() . '/vendor/rocketsarenostalgic/wp-release-updater/src/Provider/HttpTransferPolicy.php';
+		require_once $policy_path;
+		$resolve_redirect = array( 'RAN\\WPReleaseUpdater\\V1\\Provider\\HttpTransferPolicy', 'resolve_redirect' );
+		self::assertTrue( is_callable( $resolve_redirect ) );
+		$redirect = $resolve_redirect( $download['url'], 'https://bbuseruploads.s3.amazonaws.com/signed/my-plugin-2.0.0.zip', $download['redirect_origins'], $download['allowed_origins'] );
+		self::assertIsArray( $redirect );
+		self::assertTrue( $redirect['strip_auth'] ?? null );
+
+		// Project access token fails closed when tag repository belongs to another project.
+		$this->queue( array( $this->response( 200, '{"name":"v2.0.0","target":{"hash":"' . self::COMMIT . '","repository":{"full_name":"acme/my-plugin","uuid":"' . self::REPOSITORY_UUID . '","project":{"key":"OTHER"}}}}' ) ) );
+		try {
+			$releases->resolve_release( new RepositoryReference( 'acme/my-plugin', self::REPOSITORY_UUID, true, 'project' ), 'v2.0.0', 'v2.0.0' );
+			self::fail( 'Expected project-access-token mismatch to fail.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'permission_denied', $exception->failure->reason );
+		}
+	}
+
+	/** @return array<string, mixed> */
+	private function access_token( string $kind, string $token, string $scope_key, string $scope_value ): array {
+		return array(
+			'provider'      => 'bb',
+			'kind'          => $kind,
+			'configuration' => array(
+				'workspace' => 'acme',
+				$scope_key  => $scope_value,
+			),
+			'secret'        => $token,
+		);
+	}
+
 	private function releases( ?BitbucketRepositoryBrowserSecretsStub $secrets = null ): BitbucketReleases {
 		return new BitbucketReleases(
 			new BitbucketCredentialLoader( new BitbucketProviderCredentialStore( $secrets ?? $this->secrets() ) ),

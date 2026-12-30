@@ -21,6 +21,7 @@ use RAN\RepositoryProvider\ProviderCode;
 use RAN\RepositoryProvider\ProviderFailure;
 use RAN\RepositoryProvider\ProviderRequestFailed;
 use RAN\RepositoryProvider\RepositoryReference;
+use RAN\UpdaterSupport\V1\FailureText;
 use RuntimeException;
 
 final class BitbucketArchivePreparerTest extends TestCase {
@@ -1501,6 +1502,88 @@ final class BitbucketArchivePreparerTest extends TestCase {
 			self::assertSame( 'ref_not_found', $exception->failure->reason );
 			self::assertSame( 404, $exception->failure->http_status );
 		}
+	}
+
+	/** @return iterable<string, array{string, ?string, ?string}> */
+	public static function access_token_kinds(): iterable {
+		yield 'workspace' => array( 'workspace-access-token', null, null );
+		yield 'project' => array( 'project-access-token', 'project', 'PROJ' );
+		yield 'repository' => array( 'repository-access-token', 'repository', 'example' );
+	}
+
+	#[DataProvider( 'access_token_kinds' )]
+	public function test_private_branch_archive_with_access_token_fails_closed_before_http_with_guidance( string $kind, ?string $scope_key, ?string $scope_value ): void {
+		$token   = 'ATCTT3xFfGF0ArchiveBearerCanary0001';
+		$secrets = $this->secrets( array( 'at' => $this->access_token( $kind, $token, $scope_key, $scope_value ) ) );
+
+		try {
+			$this->preparer( $secrets )->prepare_archive( $this->request( 'main', true, 'at' ) );
+			self::fail( 'Expected Option A fail-closed refusal for private branch archive with access token.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'permission_denied', $exception->failure->reason );
+			self::assertSame( 'bb_private_branch_archive_unsupported', $exception->failure->source_code );
+			self::assertSame( 403, $exception->getCode() );
+			$guidance = $exception->getPrevious()?->getMessage();
+			self::assertIsString( $guidance );
+			self::assertSame( $guidance, FailureText::display( $guidance, 255 ) );
+			self::assertStringContainsString( 'Atlassian API token', $guidance );
+			self::assertStringContainsString( 'Published Releases', $guidance );
+			self::assertStringNotContainsString( $token, $guidance );
+		}
+
+		self::assertSame( array(), $this->requests() );
+		$this->assert_no_archive_hooks();
+	}
+
+	public function test_public_archive_with_access_token_enforces_scope_and_blocks_private_visibility_flip(): void {
+		$token   = 'ATCTT3xFfGF0ArchiveBearerCanary0002';
+		$secrets = $this->secrets(
+			array(
+				'repo'    => $this->access_token( 'repository-access-token', $token, 'repository', 'example' ),
+				'project' => $this->access_token( 'project-access-token', $token, 'project', 'PROJ' ),
+			)
+		);
+
+		try {
+			$this->preparer( $secrets )->prepare_archive( $this->request( self::COMMIT, false, 'repo', 'acme/other' ) );
+			self::fail( 'Expected repository-access-token scope mismatch.' );
+		} catch ( RuntimeException $exception ) {
+			self::assertSame( 400, $exception->getCode() );
+			self::assertSame( array(), $this->requests() );
+		}
+
+		$public_commit = '{"hash":"' . self::COMMIT . '","repository":{"full_name":"acme/example","uuid":"' . self::REPOSITORY_UUID . '","is_private":false,"project":{"key":"PROJ"}}}';
+		$flipped_priv  = '{"name":"main","target":{"hash":"' . self::COMMIT . '","repository":{"full_name":"acme/example","uuid":"' . self::REPOSITORY_UUID . '","is_private":true,"project":{"key":"PROJ"}}}}';
+		$this->queue( array( $this->response( 200, $public_commit ) ) );
+		$archive = $this->preparer( $secrets )->prepare_archive( $this->request( self::COMMIT, false, 'project' ) );
+		self::assertSame( 'Bearer ' . $token, $this->requests()[0]['arguments']['headers']['Authorization'] );
+		self::assertSame( 'https://bitbucket.org/acme/example/get/' . self::COMMIT . '.zip', $archive->get_url() );
+		$this->assert_no_archive_hooks();
+		$archive->cleanup();
+
+		$this->queue( array( $this->response( 200, $flipped_priv ) ) );
+		try {
+			$this->preparer( $secrets )->prepare_archive( $this->request( 'main', false, 'project' ) );
+			self::fail( 'Expected remotely private repo to fail closed with Option A reason.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'permission_denied', $exception->failure->reason );
+			self::assertSame( 'bb_private_branch_archive_unsupported', $exception->failure->source_code );
+		}
+		$this->assert_no_archive_hooks();
+	}
+
+	/** @return array<string, mixed> */
+	private function access_token( string $kind, string $token, ?string $scope_key = null, ?string $scope_value = null ): array {
+		$configuration = array( 'workspace' => 'acme' );
+		if ( null !== $scope_key && null !== $scope_value ) {
+			$configuration[ $scope_key ] = $scope_value;
+		}
+		return array(
+			'provider'      => 'bb',
+			'kind'          => $kind,
+			'configuration' => $configuration,
+			'secret'        => $token,
+		);
 	}
 
 	private function reset_harness(): void {

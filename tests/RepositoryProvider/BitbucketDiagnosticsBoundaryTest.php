@@ -7,6 +7,7 @@ namespace RAN\Booster\Bitbucket\Tests\RepositoryProvider;
 require_once __DIR__ . '/BitbucketCredentialValidatorWordPressFunctions.php';
 
 use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RAN\Booster\Bitbucket\BitbucketApiClient;
 use RAN\Booster\Bitbucket\BitbucketArchivePreparer;
@@ -27,6 +28,7 @@ use RAN\RepositoryProvider\ProviderFailure;
 use RAN\RepositoryProvider\ProviderRequestFailed;
 use RAN\RepositoryProvider\ProviderCredentialStore;
 use RAN\Secrets\SecretsFile;
+use RAN\UpdaterSupport\V1\FailureText;
 use RuntimeException;
 
 final class BitbucketDiagnosticsBoundaryTest extends TestCase {
@@ -304,6 +306,50 @@ final class BitbucketDiagnosticsBoundaryTest extends TestCase {
 				self::assertNotNull( $carried, $context );
 				self::assertSame( $fixture['failure_reason'], $carried->reason, $context );
 				self::assertSame( $fixture['retry_after'], $carried->retry_after, $context );
+			}
+		}
+	}
+
+	/** @return iterable<string, array{string, ?string, ?string, string}> */
+	public static function access_token_diagnostic_cases(): iterable {
+		yield 'workspace' => array( 'workspace-access-token', null, null, 'bb.credential.workspace_not_found' );
+		yield 'project' => array( 'project-access-token', 'project', 'PROJ', 'bb.credential.project_not_found' );
+		yield 'repository' => array( 'repository-access-token', 'repository', 'plugin', 'bb.credential.repository_not_found' );
+	}
+
+	#[DataProvider( 'access_token_diagnostic_cases' )]
+	public function test_access_token_diagnostics_avoid_account_email_and_distinguish_404_scopes( string $kind, ?string $scope_key, ?string $scope_value, string $expected_404_code ): void {
+		$token         = 'ATCTT3xFfGF0DiagBearerCanary000001';
+		$configuration = array( 'workspace' => 'acme' );
+		if ( null !== $scope_key && null !== $scope_value ) {
+			$configuration[ $scope_key ] = $scope_value;
+		}
+		$secrets = new BitbucketCredentialValidationSecretsStub(
+			array(
+				'profile' => array(
+					'provider'      => 'bb',
+					'kind'          => $kind,
+					'configuration' => $configuration,
+					'secret'        => $token,
+				),
+			)
+		);
+
+		foreach ( array(
+			401 => 'bb.credential.invalid',
+			403 => 'bb.credential.denied',
+			404 => $expected_404_code,
+		) as $status => $expected_code ) {
+			$error = $this->http_response( $status, '{"error":"' . $token . '"}' );
+			\RAN\Booster\Bitbucket\bitbucket_repository_http_queue( array( $error, $error ) );
+			$results = $this->diagnostics( $secrets )->diagnose( new ProviderDiagnosticRequest( 'profile', 'acme/plugin' ) );
+
+			self::assertSame( $expected_code, $results[0]->code );
+			foreach ( $results as $result ) {
+				self::assertSame( $result->message, FailureText::display( $result->message, 255 ) );
+				self::assertSame( $result->remediation, FailureText::display( $result->remediation, 255 ) );
+				self::assertStringNotContainsString( 'account email', strtolower( $result->remediation ) );
+				self::assertStringNotContainsString( $token, implode( ' ', $result->to_array() ) );
 			}
 		}
 	}

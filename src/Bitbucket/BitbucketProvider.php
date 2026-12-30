@@ -60,9 +60,7 @@ final readonly class BitbucketProvider implements RepositoryProvider, Repository
 			'https://bitbucket.org/',
 			'Workspace',
 			new ProviderAdminMetadata(
-				array(
-					BitbucketCredentialPolicy::kind_metadata(),
-				),
+				BitbucketCredentialPolicy::credential_kinds(),
 				array(
 					new WebhookScopeMetadata(
 						'owner',
@@ -84,7 +82,7 @@ final readonly class BitbucketProvider implements RepositoryProvider, Repository
 					),
 				),
 				new ProviderSetupMetadata(
-					'Public repositories need no token. A saved Bitbucket Cloud API token may be selected as the default identity for public repository lookup across workspaces; use a dedicated, expiring token with only Repositories: Read (read:repository:bitbucket) for that purpose. For private repositories and deployments, save the token with the Atlassian account email and intended workspace: Booster continues to enforce that workspace boundary. Published releases on Bitbucket Cloud use repository Downloads, which requires a Bitbucket Cloud Standard or Premium plan; Branch tracking works on Free plans. Do not add Webhooks, Pull requests, Projects, Pipelines, Runners, Issues, SSH keys or any Write, Admin or Delete permission: Booster only reads repository data and archives, and does not create provider webhooks. App passwords and workspace, project or repository access tokens are not supported. Choose an expiry that suits your policy and replace the token before it expires.',
+					'Public repositories need no token. A saved Bitbucket Cloud API token may be selected as the default identity for public repository lookup across workspaces; use a dedicated, expiring token with only Repositories: Read (read:repository:bitbucket). For private repositories, choose either an Atlassian API token (account email and workspace; supports private branch tracking and Published Releases) or a resource-scoped Repository, Project, or Workspace Access Token (narrowest Bearer scope for browsing, path checks, and Published Releases). Bitbucket Cloud does not support resource-scoped access tokens for private branch ZIP downloads: use an Atlassian API token for private branch tracking, or switch the package to Published Releases. Published releases on Bitbucket Cloud use repository Downloads, which requires a Bitbucket Cloud Standard or Premium plan; Branch tracking works on Free plans. Do not add Webhooks, Pull requests, Projects, Pipelines, Runners, Issues, SSH keys or any Write, Admin or Delete permission: Booster only reads repository data and archives, and does not create provider webhooks. App passwords are not supported. Choose an expiry that suits your policy and replace the token before it expires.',
 					array(
 						array(
 							'label' => 'Create a Bitbucket Cloud API token',
@@ -97,6 +95,14 @@ final readonly class BitbucketProvider implements RepositoryProvider, Repository
 						array(
 							'label' => 'Use API tokens with Bitbucket Cloud',
 							'url'   => 'https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/',
+						),
+						array(
+							'label' => 'Bitbucket Cloud access tokens',
+							'url'   => 'https://support.atlassian.com/bitbucket-cloud/docs/access-tokens/',
+						),
+						array(
+							'label' => 'Use access tokens with Bitbucket Cloud',
+							'url'   => 'https://support.atlassian.com/bitbucket-cloud/docs/using-access-tokens/',
 						),
 					),
 					'Repository settings → Webhooks → Add webhook',
