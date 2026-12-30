@@ -26,6 +26,7 @@ use RAN\RepositoryProvider\RepositoryBrowseResult;
 use RAN\RepositoryProvider\RepositoryBrowser;
 use RAN\RepositoryProvider\RepositoryDescriptor;
 use RAN\RepositoryProvider\RepositoryLookupRequest;
+use RAN\RepositoryProvider\RepositoryPathInspector;
 use RAN\RepositoryProvider\RepositoryProvider;
 use RAN\RepositoryProvider\RepositoryReference;
 use RAN\RepositoryProvider\RepositoryReleaseSupport;
@@ -34,9 +35,9 @@ use RAN\RepositoryProvider\WebhookNormalizer;
 use RAN\RepositoryProvider\WebhookRequest;
 
 /**
- * Bitbucket Cloud repository provider implementing Provider API 17 discovery, archives, webhooks, and published releases.
+ * Bitbucket Cloud repository provider implementing Provider API 17 discovery, path inspection, archives, webhooks, and published releases.
  */
-final readonly class BitbucketProvider implements RepositoryProvider, CredentialValidator, RepositoryBrowser, WebhookNormalizer, ProviderCredentialPolicySupplier, RepositoryReleaseSupport {
+final readonly class BitbucketProvider implements RepositoryProvider, RepositoryPathInspector, CredentialValidator, RepositoryBrowser, WebhookNormalizer, ProviderCredentialPolicySupplier, RepositoryReleaseSupport {
 
 	private const RELEASES_DOCUMENTATION_URL = 'https://support.atlassian.com/bitbucket-cloud/docs/deploy-build-artifacts-to-bitbucket-downloads/';
 
@@ -161,6 +162,10 @@ final readonly class BitbucketProvider implements RepositoryProvider, Credential
 			$request->credential_id,
 			public_only: $request->public_only
 		);
+	}
+
+	public function repository_path_exists( RepositoryReference $repository, string $ref, string $path ): bool {
+		return $this->browser->path_exists( $repository, $ref, $path );
 	}
 
 	public function prepare_archive( ArchiveRequest $request ): PreparedArchive {

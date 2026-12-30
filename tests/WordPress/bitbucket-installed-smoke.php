@@ -138,6 +138,7 @@ if ( 1 !== count( array_filter( $providers, static fn( string $code ): bool => '
 $provider = $registry->get( 'bb' );
 $metadata = $provider->get_metadata();
 if ( 'bb' !== $metadata->code->value
+	|| ! $provider instanceof RAN\RepositoryProvider\RepositoryPathInspector
 	|| ! $provider instanceof RAN\RepositoryProvider\RepositoryReleaseSupport
 	|| $provider instanceof RAN\RepositoryProvider\RepositoryWebhookLifecycle
 ) {

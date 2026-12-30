@@ -18,6 +18,7 @@ use RAN\RepositoryProvider\AuthenticatedWebhookDeliveryEvidence;
 use RAN\RepositoryProvider\ProviderBoundWebhookDeliveryEvidenceReader;
 use RAN\RepositoryProvider\ProviderCode;
 use RAN\RepositoryProvider\RepositoryBrowser;
+use RAN\RepositoryProvider\RepositoryPathInspector;
 use RAN\RepositoryProvider\RepositoryReleaseSupport;
 use RAN\RepositoryProvider\RepositoryWebhookLifecycle;
 use ReflectionClass;
@@ -80,6 +81,7 @@ final class BitbucketProviderMetadataTest extends TestCase {
 		);
 		$reflection = new ReflectionClass( $provider );
 		self::assertTrue( $reflection->implementsInterface( RepositoryBrowser::class ) );
+		self::assertTrue( $reflection->implementsInterface( RepositoryPathInspector::class ) );
 		self::assertTrue( $reflection->implementsInterface( RepositoryReleaseSupport::class ) );
 		self::assertFalse( $reflection->implementsInterface( RepositoryWebhookLifecycle::class ) );
 		self::assertSame(

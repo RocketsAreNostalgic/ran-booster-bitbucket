@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace RAN\Booster\Bitbucket;
 
+use Closure;
 use InvalidArgumentException;
 use RAN\RepositoryProvider\ProviderCode;
 use RAN\RepositoryProvider\ProviderFailure;
@@ -12,29 +13,38 @@ use RAN\RepositoryProvider\RepositoryBrowseMode;
 use RAN\RepositoryProvider\RepositoryBrowseRequest;
 use RAN\RepositoryProvider\RepositoryBrowseResult;
 use RAN\RepositoryProvider\RepositoryDescriptor;
+use RAN\RepositoryProvider\RepositoryReference;
+use RAN\RepositoryProvider\Support\OperationRefused;
 use RAN\RepositoryProvider\Support\PaginatedBrowser;
+use RAN\UpdaterSupport\V1\RepositoryRelativePath;
 use RuntimeException;
 use SensitiveParameter;
+use Throwable;
 
 /**
- * Bitbucket Cloud repository browser and exact repository lookup backed by Core's PaginatedBrowser.
+ * Bitbucket Cloud repository browser, exact lookup, and immutable-commit path inspection backed by Core's PaginatedBrowser.
  */
 final readonly class BitbucketRepositoryBrowser {
 
-	private const API_BASE      = 'https://api.bitbucket.org/2.0/repositories/';
-	private const PER_PAGE      = 100;
-	private const LIST_FIELDS   = 'values.uuid,values.full_name,values.is_private,values.mainbranch.name,next';
-	private const LOOKUP_FIELDS = 'uuid,full_name,is_private,mainbranch.name';
+	private const API_BASE            = 'https://api.bitbucket.org/2.0/repositories/';
+	private const PER_PAGE            = 100;
+	private const LIST_FIELDS         = 'values.uuid,values.full_name,values.is_private,values.mainbranch.name,next';
+	private const LOOKUP_FIELDS       = 'uuid,full_name,is_private,mainbranch.name';
+	private const PATH_META_FIELDS    = 'type,path,commit.hash,commit.repository.uuid,commit.repository.full_name';
+	private const COMMIT_PROBE_FIELDS = 'hash,repository.uuid,repository.full_name';
 
+	/** @var (Closure(): bool)|null */
+	private ?Closure $operation_allowed;
 	private PaginatedBrowser $paginator;
 
-	/** @param (callable(): bool)|null $operation_allowed Optional fresh host authorization check run around pagination. */
+	/** @param (callable(): bool)|null $operation_allowed Optional fresh host authorization check run around pagination and path inspection. */
 	public function __construct(
 		private BitbucketCredentialLoader $credentials,
 		private BitbucketApiClient $api,
 		?callable $operation_allowed = null
 	) {
-		$this->paginator = new PaginatedBrowser( $operation_allowed );
+		$this->operation_allowed = null === $operation_allowed ? null : Closure::fromCallable( $operation_allowed );
+		$this->paginator         = new PaginatedBrowser( $operation_allowed );
 	}
 
 	public function browse( RepositoryBrowseRequest $request ): RepositoryBrowseResult {
@@ -122,6 +132,41 @@ final readonly class BitbucketRepositoryBrowser {
 		}
 
 		return $repository;
+	}
+
+	/** Check whether one normalized repository-relative directory exists at an immutable 40-char commit SHA. */
+	public function path_exists( RepositoryReference $repository, string $ref, string $path ): bool {
+		$this->assert_operation_allowed();
+		try {
+			$coordinates     = BitbucketRepositoryCoordinates::from_full_name( $repository->locator );
+			$normalized_path = RepositoryRelativePath::normalize( $path );
+		} catch ( InvalidArgumentException $exception ) {
+			throw new RuntimeException( 'The Bitbucket repository path check is invalid.', 400, $exception );
+		}
+		if ( 1 !== preg_match( '/\A[0-9a-f]{40}\z/iD', $ref ) ) {
+			throw new RuntimeException( 'The Bitbucket repository path check is invalid.', 400 );
+		}
+
+		$commit     = strtolower( $ref );
+		$credential = $this->path_credential( $repository, $coordinates->get_workspace() );
+		$repo_base  = self::API_BASE . rawurlencode( $coordinates->get_workspace() ) . '/' . rawurlencode( $coordinates->get_repository_slug() );
+		$meta_url   = $repo_base . '/src/' . $commit . '/' . implode( '/', array_map( 'rawurlencode', explode( '/', $normalized_path ) ) )
+			. '?format=meta&fields=' . rawurlencode( self::PATH_META_FIELDS );
+		$response   = $this->request_path_response( $meta_url, $credential );
+		if ( 404 === $response->get_status() ) {
+			$probe = $this->decode_path_json( $this->request_path_response( $repo_base . '/commit/' . $commit . '?fields=' . rawurlencode( self::COMMIT_PROBE_FIELDS ), $credential ) );
+			$this->assert_commit_identity( $probe, $commit, $coordinates->get_full_name(), $repository->provider_repository_id );
+			return false;
+		}
+
+		$data = $this->decode_path_json( $response );
+		$type = $data['type'] ?? null;
+		if ( ( 'commit_directory' !== $type && 'commit_file' !== $type ) || ! is_string( $data['path'] ?? null ) || ! hash_equals( $normalized_path, $data['path'] ) ) {
+			throw new ProviderRequestFailed( new ProviderFailure( 'response_invalid' ) );
+		}
+		$this->assert_commit_identity( $data['commit'] ?? null, $commit, $coordinates->get_full_name(), $repository->provider_repository_id );
+
+		return 'commit_directory' === $type;
 	}
 
 	private function list_repositories(
@@ -395,5 +440,82 @@ final readonly class BitbucketRepositoryBrowser {
 		}
 
 		return $workspace;
+	}
+
+	private function assert_operation_allowed(): void {
+		if ( null === $this->operation_allowed ) {
+			return;
+		}
+		try {
+			$allowed = true === ( $this->operation_allowed )();
+		} catch ( Throwable ) {
+			$allowed = false;
+		}
+		if ( ! $allowed ) {
+			throw new OperationRefused( 'The Bitbucket repository operation is unavailable.' );
+		}
+	}
+
+	private function path_credential( RepositoryReference $repository, string $workspace ): ?BitbucketCredential {
+		if ( null === $repository->credential_id ) {
+			if ( $repository->private ) {
+				throw new ProviderRequestFailed( new ProviderFailure( 'credential_missing' ) );
+			}
+			return null;
+		}
+		try {
+			$credential = $this->credentials->load( $repository->credential_id );
+		} catch ( BitbucketCredentialException $exception ) {
+			throw new ProviderRequestFailed( new ProviderFailure( $exception->is_store_unavailable() ? 'credential_store_unavailable' : 'credential_missing' ) );
+		}
+		if ( $repository->private && 0 !== strcasecmp( $workspace, $credential->get_workspace() ) ) {
+			throw new ProviderRequestFailed( new ProviderFailure( 'permission_denied' ) );
+		}
+		return $credential;
+	}
+
+	private function request_path_response( #[SensitiveParameter] string $url, #[SensitiveParameter] ?BitbucketCredential $credential ): BitbucketApiResponse {
+		$this->assert_operation_allowed();
+		try {
+			return $this->api->get( $url, $credential );
+		} catch ( BitbucketApiException $exception ) {
+			$reason = match ( $exception->get_reason() ) {
+				BitbucketApiException::BLOCKED_BY_SITE => 'blocked_by_site',
+				BitbucketApiException::INVALID_RESPONSE, BitbucketApiException::INVALID_URL => 'response_invalid',
+				default => 'transport_other',
+			};
+			throw new ProviderRequestFailed( new ProviderFailure( $reason ) );
+		}
+	}
+
+	/** @return array<string, mixed> */
+	private function decode_path_json( BitbucketApiResponse $response ): array {
+		$failure = $response->to_provider_failure();
+		if ( null !== $failure ) {
+			throw new ProviderRequestFailed( $failure );
+		}
+		$decoded = 200 === $response->get_status()
+			? json_decode( $response->get_body(), true, 512, JSON_BIGINT_AS_STRING )
+			: null;
+		if ( ! is_array( $decoded ) || array_is_list( $decoded ) ) {
+			throw new ProviderRequestFailed( new ProviderFailure( 'response_invalid' ) );
+		}
+		return $decoded;
+	}
+
+	private function assert_commit_identity( mixed $commit_record, string $commit, string $expected_full_name, ?string $expected_repository_id ): void {
+		$returned_hash = is_array( $commit_record ) ? ( $commit_record['hash'] ?? null ) : null;
+		$repository    = is_array( $commit_record ) && is_array( $commit_record['repository'] ?? null ) ? $commit_record['repository'] : null;
+		$returned_name = is_array( $repository ) ? ( $repository['full_name'] ?? null ) : null;
+		$returned_uuid = is_array( $repository ) ? ( $repository['uuid'] ?? null ) : null;
+		if ( ! is_string( $returned_hash ) || ! hash_equals( $commit, $returned_hash )
+			|| ! is_string( $returned_name ) || 0 !== strcasecmp( $expected_full_name, $returned_name )
+			|| ( null !== $expected_repository_id && ( ! is_string( $returned_uuid ) || '' === trim( $returned_uuid ) ) )
+		) {
+			throw new ProviderRequestFailed( new ProviderFailure( 'response_invalid' ) );
+		}
+		if ( null !== $expected_repository_id && ! hash_equals( $expected_repository_id, $returned_uuid ) ) {
+			throw new ProviderRequestFailed( new ProviderFailure( 'repository_identity_changed' ) );
+		}
 	}
 }

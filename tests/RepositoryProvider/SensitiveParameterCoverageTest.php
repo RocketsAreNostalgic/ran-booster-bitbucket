@@ -61,6 +61,7 @@ final class SensitiveParameterCoverageTest extends TestCase {
 		),
 		BitbucketRepositoryBrowser::class => array(
 			'request'                    => array( 'url', 'credential' ),
+			'request_path_response'      => array( 'url', 'credential' ),
 			'assert_collection_page_url' => array( 'url' ),
 		),
 		BitbucketWebhookPolicy::class     => array(

@@ -156,6 +156,22 @@ final class BitbucketApiClientTest extends TestCase {
 				'https://api.bitbucket.org/2.0/repositories/workspace/repo/refs/branches/main?pagelen=10',
 				'https://api.bitbucket.org/2.0/repositories/workspace/repo/refs/tags/v1.0.0?page=2',
 				'https://api.bitbucket.org/2.0/repositories/workspace/repo/unknown?fields=uuid',
+				'https://api.bitbucket.org/2.0/repositories/workspace/repo?format=meta',
+				'https://api.bitbucket.org/2.0/repositories/workspace/repo/commit/0123456789abcdef0123456789abcdef01234567?format=meta',
+				'https://api.bitbucket.org/2.0/repositories/workspace/repo/src/0123456789abcdef0123456789abcdef01234567?format=meta',
+				'https://api.bitbucket.org/2.0/repositories/workspace/repo/src/main/packages/plugin?format=meta',
+				'https://api.bitbucket.org/2.0/repositories/workspace/repo/src/0123456789ABCDEF0123456789ABCDEF01234567/packages/plugin?format=meta',
+				'https://api.bitbucket.org/2.0/repositories/workspace/repo/src/0123456789abcdef0123456789abcdef01234567/packages/plugin?format=raw',
+				'https://api.bitbucket.org/2.0/repositories/workspace/repo/src/0123456789abcdef0123456789abcdef01234567/packages/plugin?format=META',
+				'https://api.bitbucket.org/2.0/repositories/workspace/repo/src/0123456789abcdef0123456789abcdef01234567/packages/plugin?format=',
+				'https://api.bitbucket.org/2.0/repositories/workspace/repo/src/0123456789abcdef0123456789abcdef01234567/packages/plugin?format',
+				'https://api.bitbucket.org/2.0/repositories/workspace/repo/src/0123456789abcdef0123456789abcdef01234567/packages/plugin?format=meta&format=raw',
+				'https://api.bitbucket.org/2.0/repositories/workspace/repo/src/0123456789abcdef0123456789abcdef01234567/packages/plugin?Format=meta',
+				'https://api.bitbucket.org/2.0/repositories/workspace/repo/src/0123456789abcdef0123456789abcdef01234567/packages/plugin?format=meta&pagelen=10',
+				'https://api.bitbucket.org/2.0/repositories/workspace/repo/src/0123456789abcdef0123456789abcdef01234567/packages/../secret?format=meta',
+				'https://api.bitbucket.org/2.0/repositories/workspace/repo/src/0123456789abcdef0123456789abcdef01234567/packages/%2e%2e/secret?format=meta',
+				'https://api.bitbucket.org/2.0/repositories/workspace/repo/src/0123456789abcdef0123456789abcdef01234567/packages//plugin?format=meta',
+				'https://api.bitbucket.org/2.0/repositories/workspace/repo/src/0123456789abcdef0123456789abcdef01234567/packages/plugin%00?format=meta',
 			)
 		);
 
@@ -185,6 +201,7 @@ final class BitbucketApiClientTest extends TestCase {
 			'https://api.bitbucket.org/2.0/repositories/workspace/repo/refs/tags/v1.0.0?fields=name',
 			'https://api.bitbucket.org/2.0/repositories/workspace/repo/refs/tags?pagelen=100&sort=-target.date&fields=values.name',
 			'https://api.bitbucket.org/2.0/repositories/workspace/repo/downloads?pagelen=100&fields=values.name',
+			'https://api.bitbucket.org/2.0/repositories/workspace/repo/src/0123456789abcdef0123456789abcdef01234567/packages/My%20Plugin?format=meta&fields=type%2Cpath%2Ccommit.hash%2Ccommit.repository.uuid%2Ccommit.repository.full_name',
 		);
 
 		$client = new BitbucketApiClient();
