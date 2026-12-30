@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace RAN\Booster\Bitbucket;
 
+use SensitiveParameter;
+
 require_once __DIR__ . '/BitbucketCredentialValidationTransportError.php';
 
 function bitbucket_credential_validation_http_reset( mixed $response ): void {
@@ -76,6 +78,11 @@ function wp_parse_url( string $url ): array|false {
 
 	// phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url -- Unit-test stand-in for WordPress's wp_parse_url().
 	return parse_url( $url );
+}
+
+function wp_json_encode( #[SensitiveParameter] mixed $data ): string|false {
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- Unit-test stand-in for WordPress's wp_json_encode().
+	return json_encode( $data );
 }
 
 /**

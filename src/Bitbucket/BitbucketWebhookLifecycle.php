@@ -6,7 +6,6 @@ namespace RAN\Booster\Bitbucket;
 
 use Closure;
 use InvalidArgumentException;
-use JsonException;
 use RAN\RepositoryProvider\ProviderFailure;
 use RAN\RepositoryProvider\ProviderRequestFailed;
 use RAN\RepositoryProvider\RepositoryWebhookLifecycle;
@@ -435,22 +434,23 @@ final readonly class BitbucketWebhookLifecycle implements RepositoryWebhookLifec
 	}
 
 	private static function encode_payload( string $callback_url, #[SensitiveParameter] string $signing_secret ): ?string {
-		try {
-			// phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- Fixed bounded provider payload; JSON exceptions fail closed without exposing the secret.
-			return json_encode(
-				array(
-					'description'            => self::HOOK_DESCRIPTION,
-					'url'                    => $callback_url,
-					'active'                 => true,
-					'events'                 => array( 'repo:push' ),
-					'secret'                 => $signing_secret,
-					'skip_cert_verification' => false,
-				),
-				JSON_THROW_ON_ERROR
-			);
-		} catch ( JsonException ) {
+		// Fail closed on invalid UTF-8 before wp_json_encode(), whose sanity check would otherwise strip bytes from $signing_secret.
+		if ( 1 !== preg_match( '//u', $callback_url ) || 1 !== preg_match( '//u', $signing_secret ) ) {
 			return null;
 		}
+
+		$encoded = wp_json_encode(
+			array(
+				'description'            => self::HOOK_DESCRIPTION,
+				'url'                    => $callback_url,
+				'active'                 => true,
+				'events'                 => array( 'repo:push' ),
+				'secret'                 => $signing_secret,
+				'skip_cert_verification' => false,
+			)
+		);
+
+		return is_string( $encoded ) ? $encoded : null;
 	}
 
 	private function assert_operation_allowed(): void {

@@ -593,6 +593,19 @@ final class BitbucketWebhookLifecycleTest extends TestCase {
 		self::assertSame( 'missing_webhook_secret', $bad_secret->code() );
 		self::assertSame( array(), \RAN\Booster\Bitbucket\bitbucket_credential_validation_http_requests() );
 
+		// Malformed UTF-8 in signing secret fails closed with request_encoding_failed without sending a mutated secret.
+		\RAN\Booster\Bitbucket\bitbucket_repository_http_queue(
+			array(
+				$this->repo_response(),
+				$this->hooks_page_response( array() ),
+			)
+		);
+		$bad_utf8 = $this->lifecycle()->upsert( self::REPO_UUID, self::REPOSITORY, self::CALLBACK_URL, 'api', "secret-\xC3\x28-canary" );
+		self::assertSame( 'failed', $bad_utf8->state() );
+		self::assertSame( 'request_encoding_failed', $bad_utf8->code() );
+		self::assertCount( 2, \RAN\Booster\Bitbucket\bitbucket_credential_validation_http_requests() );
+		\RAN\Booster\Bitbucket\bitbucket_repository_http_queue( array() );
+
 		// Null/empty credential ID fails with invalid_token before HTTP.
 		$no_cred = $this->lifecycle()->check( self::REPO_UUID, self::REPOSITORY, self::CALLBACK_URL, null );
 		self::assertSame( 'failed', $no_cred->state() );

@@ -274,7 +274,19 @@ $sections = apply_filters(
 	admin_url( 'admin.php?page=ran-booster&tab=documentation' ),
 	'site'
 );
-if ( 1 !== count( $sections ) || 'ran-booster-documentation-bitbucket-cloud' !== ( $sections[0]['id'] ?? null ) ) {
+$section_ids = array_values(
+	array_filter(
+		array_map(
+			static fn ( mixed $section ): ?string => is_array( $section ) && is_string( $section['id'] ?? null ) ? $section['id'] : null,
+			is_array( $sections ) ? $sections : array()
+		)
+	)
+);
+sort( $section_ids );
+if ( array(
+	'ran-booster-documentation-bitbucket-cloud',
+	'ran-booster-repository-webhook-management-guide-bb',
+) !== $section_ids ) {
 	throw new RuntimeException( 'The installed Bitbucket documentation contribution is unavailable.' );
 }
 
