@@ -25,12 +25,17 @@ use RAN\RepositoryProvider\ProviderRequestFailed;
 use RAN\RepositoryProvider\RepositoryBrowseRequest;
 use RAN\RepositoryProvider\RepositoryBrowseResult;
 use RAN\RepositoryProvider\RepositoryBrowser;
+use RAN\RepositoryProvider\RepositoryPathInspector;
+use RAN\RepositoryProvider\RepositoryReference;
+use RAN\RepositoryProvider\Support\OperationRefused;
 use RuntimeException;
 
 final class BitbucketRepositoryBrowserTest extends TestCase {
 
 	private const TOKEN_CANARY    = 'bitbucket-browser-token-canary';
 	private const RESPONSE_CANARY = 'bitbucket-browser-response-canary';
+	private const PATH_COMMIT     = '0123456789abcdef0123456789abcdef01234567';
+	private const PATH_UUID       = '{11111111-2222-3333-4444-555555555555}';
 
 	// phpcs:ignore RANOwnedMethods.NamingConventions.ValidMethodName.NotSnakeCase -- Preserve the PHPUnit lifecycle override signature.
 	protected function setUp(): void {
@@ -808,6 +813,13 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 			}
 		}
 
+		try {
+			$failing_browser->path_exists( new RepositoryReference( 'acme/plugin', self::PATH_UUID, true, 'profile' ), self::PATH_COMMIT, 'packages/app' );
+			self::fail( 'Expected credential store failure on path_exists.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'credential_store_unavailable', $exception->failure->reason );
+		}
+
 		$malformed_secrets = $this->secrets(
 			array( 'wrong-kind' => array_replace( $this->credential( 'acme', self::TOKEN_CANARY ), array( 'kind' => 'app-password' ) ) )
 		);
@@ -942,6 +954,246 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 		}
 	}
 
+	public function test_repository_path_exists_verifies_directories_files_and_provider_delegation(): void {
+		$secrets  = $this->secrets(
+			array(
+				'primary'       => $this->credential( 'acme', self::TOKEN_CANARY ),
+				'public_lookup' => $this->credential( 'other', self::TOKEN_CANARY ),
+			)
+		);
+		$store    = new BitbucketProviderCredentialStore( $secrets );
+		$loader   = new BitbucketCredentialLoader( $store );
+		$api      = new BitbucketApiClient();
+		$provider = new BitbucketProvider(
+			new BitbucketCredentialValidator( $loader, $api ),
+			new BitbucketRepositoryBrowser( $loader, $api ),
+			new BitbucketArchivePreparer( $loader, $api ),
+			new BitbucketWebhookNormalizer(
+				new ProviderBoundWebhookDeliveryEvidenceReader(
+					ProviderCode::parse( 'bb' ),
+					static fn (): ?AuthenticatedWebhookDeliveryEvidence => null,
+					static fn (): bool => false
+				)
+			),
+			new BitbucketReleases( $loader, $api )
+		);
+		self::assertInstanceOf( RepositoryPathInspector::class, $provider );
+
+		$this->queue( array( $this->response( 200, $this->path_meta_body( 'commit_directory', 'packages/My Plugin' ) ) ) );
+		self::assertTrue(
+			$provider->repository_path_exists(
+				new RepositoryReference( 'acme/plugin', self::PATH_UUID, true, 'primary' ),
+				strtoupper( self::PATH_COMMIT ),
+				'  packages/My Plugin/  '
+			)
+		);
+		$requests = $this->requests();
+		self::assertCount( 1, $requests );
+		self::assertSame(
+			'https://api.bitbucket.org/2.0/repositories/acme/plugin/src/' . self::PATH_COMMIT . '/packages/My%20Plugin?format=meta&fields=type%2Cpath%2Ccommit.hash%2Ccommit.repository.uuid%2Ccommit.repository.full_name',
+			$requests[0]['url']
+		);
+		self::assertArrayHasKey( 'Authorization', $requests[0]['arguments']['headers'] );
+
+		// Cross-workspace public lookup credential and anonymous public directory checks.
+		$this->queue(
+			array(
+				$this->response( 200, $this->path_meta_body( 'commit_directory', 'packages/app' ) ),
+				$this->response( 200, $this->path_meta_body( 'commit_directory', 'packages/app' ) ),
+			)
+		);
+		$browser = $this->browser( $secrets );
+		self::assertTrue( $browser->path_exists( new RepositoryReference( 'acme/plugin', self::PATH_UUID, false, 'public_lookup' ), self::PATH_COMMIT, 'packages/app' ) );
+		self::assertTrue( $browser->path_exists( new RepositoryReference( 'acme/plugin', null, false, null ), self::PATH_COMMIT, 'packages/app' ) );
+		$requests = $this->requests();
+		self::assertArrayHasKey( 'Authorization', $requests[0]['arguments']['headers'] );
+		self::assertArrayNotHasKey( 'Authorization', $requests[1]['arguments']['headers'] );
+
+		// Regular files, symlinks, and submodules return commit_file -> false.
+		foreach ( array( array(), array( 'link' ), array( 'subrepository' ) ) as $attributes ) {
+			$this->queue( array( $this->response( 200, $this->path_meta_body( 'commit_file', 'packages/entry', attributes: $attributes ) ) ) );
+			self::assertFalse(
+				$browser->path_exists( new RepositoryReference( 'acme/plugin', self::PATH_UUID, false, null ), self::PATH_COMMIT, 'packages/entry' )
+			);
+		}
+	}
+
+	public function test_repository_path_404_requires_verified_commit_probe_before_reporting_absence(): void {
+		$secrets = $this->secrets( array( 'primary' => $this->credential( 'acme', self::TOKEN_CANARY ) ) );
+		$browser = $this->browser( $secrets );
+
+		foreach ( array(
+			new RepositoryReference( 'acme/plugin', self::PATH_UUID, false, null ),
+			new RepositoryReference( 'acme/plugin', self::PATH_UUID, true, 'primary' ),
+			new RepositoryReference( 'acme/plugin', null, false, null ),
+		) as $reference ) {
+			$this->queue(
+				array(
+					$this->response( 404, '' ),
+					$this->response( 200, $this->commit_probe_body() ),
+				)
+			);
+			self::assertFalse( $browser->path_exists( $reference, self::PATH_COMMIT, 'packages/missing' ) );
+			$requests = $this->requests();
+			self::assertCount( 2, $requests );
+			self::assertSame(
+				'https://api.bitbucket.org/2.0/repositories/acme/plugin/commit/' . self::PATH_COMMIT . '?fields=hash%2Crepository.uuid%2Crepository.full_name',
+				$requests[1]['url']
+			);
+			if ( null === $reference->credential_id ) {
+				self::assertArrayNotHasKey( 'Authorization', $requests[1]['arguments']['headers'] );
+			} else {
+				self::assertArrayHasKey( 'Authorization', $requests[1]['arguments']['headers'] );
+			}
+		}
+
+		$probe_failures = array(
+			'probe 401'             => array( $this->response( 401, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 'credential_rejected' ),
+			'probe 401 expired'     => array( $this->response( 401, '', array( 'WWW-Authenticate' => 'Bearer error="expired_token"' ) ), 'credential_expired' ),
+			'probe 403'             => array( $this->response( 403, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 'permission_denied' ),
+			'probe 404'             => array( $this->response( 404, '' ), 'repository_not_found_or_no_access' ),
+			'probe 429'             => array( $this->response( 429, '', array( 'Retry-After' => '60' ) ), 'rate_limited' ),
+			'probe 503'             => array( $this->response( 503, '' ), 'http_5xx' ),
+			'probe transport error' => array( new BitbucketCredentialValidationTransportError(), 'transport_other' ),
+			'probe blocked by site' => array( new BitbucketCredentialValidationTransportError( 'http_request_not_executed' ), 'blocked_by_site' ),
+			'probe wrong uuid'      => array( $this->response( 200, $this->commit_probe_body( uuid: '{other-uuid}' ) ), 'repository_identity_changed' ),
+			'probe missing uuid'    => array( $this->response( 200, $this->commit_probe_body( uuid: null ) ), 'response_invalid' ),
+			'probe wrong hash'      => array( $this->response( 200, $this->commit_probe_body( hash: str_repeat( 'f', 40 ) ) ), 'response_invalid' ),
+			'probe wrong full_name' => array( $this->response( 200, $this->commit_probe_body( full_name: 'other/plugin' ) ), 'response_invalid' ),
+			'probe malformed json'  => array( $this->response( 200, 'not-json' ), 'response_invalid' ),
+		);
+		$reference      = new RepositoryReference( 'acme/plugin', self::PATH_UUID, true, 'primary' );
+
+		foreach ( $probe_failures as $case => [$probe_response, $expected_reason] ) {
+			$this->queue( array( $this->response( 404, '' ), $probe_response ) );
+			try {
+				$browser->path_exists( $reference, self::PATH_COMMIT, 'packages/missing' );
+				self::fail( 'Failing commit probe must not report absence: ' . $case );
+			} catch ( ProviderRequestFailed $exception ) {
+				self::assertSame( $expected_reason, $exception->failure->reason, $case );
+				$this->assert_safe_message( $exception->getMessage() );
+			}
+			self::assertCount( 2, $this->requests(), $case );
+		}
+	}
+
+	public function test_repository_path_exists_fails_closed_on_hostile_payloads_http_errors_and_guards(): void {
+		$secrets   = $this->secrets(
+			array(
+				'primary' => $this->credential( 'acme', self::TOKEN_CANARY ),
+				'other'   => $this->credential( 'other', self::TOKEN_CANARY ),
+			)
+		);
+		$browser   = $this->browser( $secrets );
+		$reference = new RepositoryReference( 'acme/plugin', self::PATH_UUID, true, 'primary' );
+
+		$hostile_responses = array(
+			'paginated listing'    => array( $this->response( 200, '{"values":[],"pagelen":10}' ), 'response_invalid' ),
+			'unexpected type'      => array( $this->response( 200, $this->path_meta_body( 'commit', 'packages/app' ) ), 'response_invalid' ),
+			'mismatched path'      => array( $this->response( 200, $this->path_meta_body( 'commit_directory', 'packages/other' ) ), 'response_invalid' ),
+			'mismatched hash'      => array( $this->response( 200, $this->path_meta_body( 'commit_directory', 'packages/app', hash: str_repeat( 'b', 40 ) ) ), 'response_invalid' ),
+			'mismatched full_name' => array( $this->response( 200, $this->path_meta_body( 'commit_directory', 'packages/app', full_name: 'other/plugin' ) ), 'response_invalid' ),
+			'missing uuid'         => array( $this->response( 200, $this->path_meta_body( 'commit_directory', 'packages/app', uuid: null ) ), 'response_invalid' ),
+			'mismatched uuid'      => array( $this->response( 200, $this->path_meta_body( 'commit_directory', 'packages/app', uuid: '{other-uuid}' ) ), 'repository_identity_changed' ),
+			'json list'            => array( $this->response( 200, '[{"type":"commit_directory"}]' ), 'response_invalid' ),
+			'non-json body'        => array( $this->response( 200, '<html>error</html>' ), 'response_invalid' ),
+			'204 no content'       => array( $this->response( 204, '' ), 'response_invalid' ),
+			'401 rejected'         => array( $this->response( 401, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 'credential_rejected' ),
+			'401 expired'          => array( $this->response( 401, '', array( 'WWW-Authenticate' => 'Bearer error="expired_token"' ) ), 'credential_expired' ),
+			'403 denied'           => array( $this->response( 403, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 'permission_denied' ),
+			'403 rate limited'     => array( $this->response( 403, '', array( 'X-RateLimit-Remaining' => '0' ) ), 'rate_limited' ),
+			'429 rate limited'     => array( $this->response( 429, '', array( 'Retry-After' => '120' ) ), 'rate_limited' ),
+			'500 server error'     => array( $this->response( 500, '{"error":"' . self::RESPONSE_CANARY . '"}' ), 'http_5xx' ),
+			'transport error'      => array( new BitbucketCredentialValidationTransportError(), 'transport_other' ),
+			'blocked by site'      => array( new BitbucketCredentialValidationTransportError( 'http_request_not_executed' ), 'blocked_by_site' ),
+		);
+
+		foreach ( $hostile_responses as $case => [$response, $expected_reason] ) {
+			$this->queue( array( $response ) );
+			try {
+				$browser->path_exists( $reference, self::PATH_COMMIT, 'packages/app' );
+				self::fail( 'Expected path_exists failure: ' . $case );
+			} catch ( ProviderRequestFailed $exception ) {
+				self::assertSame( $expected_reason, $exception->failure->reason, $case );
+				$this->assert_safe_message( $exception->getMessage() );
+			}
+			self::assertCount( 1, $this->requests(), $case );
+		}
+
+		// Invalid coordinates, traversal/unsafe paths, and non-40-hex refs fail before HTTP.
+		foreach ( array(
+			array( new RepositoryReference( 'acme/plugin/extra', self::PATH_UUID, false, null ), self::PATH_COMMIT, 'packages/app' ),
+			array( $reference, 'main', 'packages/app' ),
+			array( $reference, substr( self::PATH_COMMIT, 0, 39 ), 'packages/app' ),
+			array( $reference, str_repeat( 'g', 40 ), 'packages/app' ),
+			array( $reference, self::PATH_COMMIT, '' ),
+			array( $reference, self::PATH_COMMIT, '../outside' ),
+			array( $reference, self::PATH_COMMIT, 'packages/%2e%2e/outside' ),
+			array( $reference, self::PATH_COMMIT, '/absolute' ),
+			array( $reference, self::PATH_COMMIT, 'packages\\windows' ),
+		) as [$bad_ref, $bad_commit, $bad_path] ) {
+			$this->queue( array() );
+			try {
+				$browser->path_exists( $bad_ref, $bad_commit, $bad_path );
+				self::fail( 'Expected invalid path check input to fail before HTTP.' );
+			} catch ( RuntimeException $exception ) {
+				self::assertSame( 400, $exception->getCode() );
+			}
+			self::assertSame( array(), $this->requests() );
+		}
+
+		// Credential and workspace boundaries fail closed before HTTP with no anonymous fallback.
+		foreach ( array(
+			'private without credential' => array( new RepositoryReference( 'acme/plugin', self::PATH_UUID, true, null ), 'credential_missing' ),
+			'private wrong workspace'    => array( new RepositoryReference( 'acme/plugin', self::PATH_UUID, true, 'other' ), 'permission_denied' ),
+			'private missing profile'    => array( new RepositoryReference( 'acme/plugin', self::PATH_UUID, true, 'missing' ), 'credential_missing' ),
+			'public missing profile'     => array( new RepositoryReference( 'acme/plugin', self::PATH_UUID, false, 'missing' ), 'credential_missing' ),
+		) as $case => [$bad_ref, $expected_reason] ) {
+			$this->queue( array() );
+			try {
+				$browser->path_exists( $bad_ref, self::PATH_COMMIT, 'packages/app' );
+				self::fail( 'Expected credential guard to fail before HTTP: ' . $case );
+			} catch ( ProviderRequestFailed $exception ) {
+				self::assertSame( $expected_reason, $exception->failure->reason, $case );
+			}
+			self::assertSame( array(), $this->requests(), $case );
+		}
+
+		// operation_allowed refuses both before initial request and before 404 commit probe.
+		$allowed         = false;
+		$guarded_browser = new BitbucketRepositoryBrowser(
+			new BitbucketCredentialLoader( new BitbucketProviderCredentialStore( $secrets ) ),
+			new BitbucketApiClient(),
+			static function () use ( &$allowed ): bool {
+				return $allowed;
+			}
+		);
+		$this->queue( array() );
+		try {
+			$guarded_browser->path_exists( $reference, self::PATH_COMMIT, 'packages/app' );
+			self::fail( 'Refused operation must throw OperationRefused before HTTP.' );
+		} catch ( OperationRefused ) {
+			self::assertSame( array(), $this->requests() );
+		}
+
+		$calls          = 0;
+		$second_refused = new BitbucketRepositoryBrowser(
+			new BitbucketCredentialLoader( new BitbucketProviderCredentialStore( $secrets ) ),
+			new BitbucketApiClient(),
+			static function () use ( &$calls ): bool {
+				++$calls;
+				return $calls <= 2;
+			}
+		);
+		$this->queue( array( $this->response( 404, '' ), $this->response( 200, $this->commit_probe_body() ) ) );
+		try {
+			$second_refused->path_exists( $reference, self::PATH_COMMIT, 'packages/missing' );
+			self::fail( 'Refused operation before commit probe must throw OperationRefused.' );
+		} catch ( OperationRefused ) {
+			self::assertCount( 1, $this->requests() );
+		}
+	}
+
 	private function browser( ?BitbucketRepositoryBrowserSecretsStub $secrets = null ): BitbucketRepositoryBrowser {
 		return new BitbucketRepositoryBrowser(
 			new BitbucketCredentialLoader( new BitbucketProviderCredentialStore( $secrets ?? $this->secrets() ) ),
@@ -1035,6 +1287,50 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 		self::assertNotSame( '', trim( $message ) );
 		self::assertStringNotContainsString( self::TOKEN_CANARY, $message );
 		self::assertStringNotContainsString( self::RESPONSE_CANARY, $message );
+	}
+
+	/** @param list<string> $attributes */
+	private function path_meta_body(
+		string $type,
+		string $path,
+		string $hash = self::PATH_COMMIT,
+		string $full_name = 'acme/plugin',
+		?string $uuid = self::PATH_UUID,
+		array $attributes = array()
+	): string {
+		$repo = array( 'full_name' => $full_name );
+		if ( null !== $uuid ) {
+			$repo['uuid'] = $uuid;
+		}
+		$payload = array(
+			'type'   => $type,
+			'path'   => $path,
+			'commit' => array(
+				'hash'       => $hash,
+				'repository' => $repo,
+			),
+		);
+		if ( array() !== $attributes ) {
+			$payload['attributes'] = $attributes;
+		}
+		return $this->json( $payload );
+	}
+
+	private function commit_probe_body(
+		string $hash = self::PATH_COMMIT,
+		string $full_name = 'acme/plugin',
+		?string $uuid = self::PATH_UUID
+	): string {
+		$repo = array( 'full_name' => $full_name );
+		if ( null !== $uuid ) {
+			$repo['uuid'] = $uuid;
+		}
+		return $this->json(
+			array(
+				'hash'       => $hash,
+				'repository' => $repo,
+			)
+		);
 	}
 
 	private function expect_browse_failure_after_requests( int $request_count, int $status = 422 ): void {

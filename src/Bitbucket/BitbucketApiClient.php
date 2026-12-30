@@ -53,6 +53,7 @@ final readonly class BitbucketApiClient {
 	private const RESOURCE_QUERY_PARAMETERS   = array(
 		'fields',
 	);
+	private const SOURCE_META_PARAMETERS      = array( 'fields', 'format' );
 
 	private BoundedHttpClient $http;
 
@@ -297,15 +298,15 @@ final readonly class BitbucketApiClient {
 		$allowed_parameters = $this->allowed_query_parameters( $decoded_path );
 
 		foreach ( explode( '&', $query ) as $field ) {
-			$raw_key        = explode( '=', $field, 2 )[0];
+			$pair           = explode( '=', $field, 2 );
+			$raw_key        = $pair[0];
 			$decoded_key    = rawurldecode( $raw_key );
 			$normalized_key = strtolower( explode( '[', $decoded_key, 2 )[0] );
 
-			if ( in_array( $normalized_key, self::CREDENTIAL_QUERY_PARAMETERS, true ) ) {
-				return false;
-			}
-
-			if ( ! in_array( $raw_key, $allowed_parameters, true ) ) {
+			if ( in_array( $normalized_key, self::CREDENTIAL_QUERY_PARAMETERS, true )
+				|| ! in_array( $raw_key, $allowed_parameters, true )
+				|| ( 'format' === $raw_key && 'meta' !== ( $pair[1] ?? null ) )
+			) {
 				return false;
 			}
 		}
@@ -336,6 +337,10 @@ final readonly class BitbucketApiClient {
 
 		if ( 5 <= $count && 'refs' === $segments[2] && in_array( $segments[3], array( 'branches', 'tags' ), true ) ) {
 			return self::RESOURCE_QUERY_PARAMETERS;
+		}
+
+		if ( 5 <= $count && 'src' === $segments[2] && 1 === preg_match( '/\A[0-9a-f]{40}\z/D', $segments[3] ) ) {
+			return self::SOURCE_META_PARAMETERS;
 		}
 
 		return array();
