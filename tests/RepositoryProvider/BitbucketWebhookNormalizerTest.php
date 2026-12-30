@@ -16,6 +16,7 @@ use RAN\RepositoryProvider\WebhookEnvelope;
 use RAN\RepositoryProvider\WebhookRejected;
 use RAN\RepositoryProvider\WebhookRequest;
 use RAN\Secrets\SecretsFile;
+use RAN\UpdaterSupport\V1\FailureText;
 
 final class BitbucketWebhookNormalizerTest extends TestCase {
 
@@ -85,7 +86,9 @@ final class BitbucketWebhookNormalizerTest extends TestCase {
 
 		$this->assert_rejected(
 			400,
-			fn (): WebhookEnvelope => $this->normalizer()->normalize_webhook( $this->request( $this->encode( $payload ) ) )
+			fn (): WebhookEnvelope => $this->normalizer()->normalize_webhook( $this->request( $this->encode( $payload ) ) ),
+			'event_fanout_exceeded',
+			'Bitbucket push payload contains too many changes.'
 		);
 	}
 
@@ -207,7 +210,8 @@ final class BitbucketWebhookNormalizerTest extends TestCase {
 
 		$this->assert_rejected(
 			400,
-			fn (): WebhookEnvelope => $this->normalizer()->normalize_webhook( $request )
+			fn (): WebhookEnvelope => $this->normalizer()->normalize_webhook( $request ),
+			'invalid_request'
 		);
 	}
 
@@ -230,6 +234,7 @@ final class BitbucketWebhookNormalizerTest extends TestCase {
 			$envelope = $this->normalizer()->normalize_webhook( $request );
 
 			self::assertTrue( $envelope->is_ignored(), $context );
+			self::assertSame( 'ignored_type', $envelope->get_reason(), $context );
 			self::assertFalse( $envelope->is_probe(), $context );
 			self::assertFalse( $envelope->has_events(), $context );
 			self::assertSame( array(), $envelope->get_events(), $context );
@@ -268,7 +273,8 @@ final class BitbucketWebhookNormalizerTest extends TestCase {
 			400,
 			fn (): WebhookEnvelope => $this->normalizer()->normalize_webhook(
 				new WebhookRequest( ProviderCode::parse( 'bb' ), $body, $headers, self::RETAINED_HEADERS )
-			)
+			),
+			'invalid_request'
 		);
 	}
 
@@ -298,7 +304,8 @@ final class BitbucketWebhookNormalizerTest extends TestCase {
 			400,
 			fn (): WebhookEnvelope => $this->normalizer()->normalize_webhook(
 				new WebhookRequest( ProviderCode::parse( 'bb' ), $body, $headers, self::RETAINED_HEADERS )
-			)
+			),
+			'invalid_request'
 		);
 	}
 
@@ -353,82 +360,93 @@ final class BitbucketWebhookNormalizerTest extends TestCase {
 
 		$this->assert_rejected(
 			400,
-			fn (): WebhookEnvelope => $this->normalizer()->normalize_webhook( $this->request( $body ) )
+			fn (): WebhookEnvelope => $this->normalizer()->normalize_webhook( $this->request( $body ) ),
+			'payload_invalid',
+			'Bitbucket push payload must be valid JSON.'
+		);
+
+		$this->assert_rejected(
+			400,
+			fn (): WebhookEnvelope => $this->normalizer()->normalize_webhook( $this->request( '"scalar-' . self::BODY_CANARY . '"' ) ),
+			'payload_invalid',
+			'Bitbucket push payload must be a JSON object.'
 		);
 	}
 
 	/** @param array<string, mixed> $payload Deliberately malformed provider payloads. */
 	#[DataProvider( 'malformed_payload_provider' )]
-	public function test_malformed_repository_uuid_push_and_changes_fail_closed( array $payload ): void {
+	public function test_malformed_repository_uuid_push_and_changes_fail_closed( array $payload, string $expected_message ): void {
 		$body = $this->encode( $payload );
 
 		$this->assert_rejected(
 			400,
-			fn (): WebhookEnvelope => $this->normalizer()->normalize_webhook( $this->request( $body ) )
+			fn (): WebhookEnvelope => $this->normalizer()->normalize_webhook( $this->request( $body ) ),
+			'payload_invalid',
+			$expected_message
 		);
 	}
 
 	/**
-	 * @return iterable<string, array{array<string, mixed>}>
+	 * @return iterable<string, array{array<string, mixed>, string}>
 	 */
 	public static function malformed_payload_provider(): iterable {
 		$valid = self::static_valid_push_payload();
 
 		$payload = $valid;
 		unset( $payload['repository'] );
-		yield 'missing repository' => array( $payload );
+		yield 'missing repository' => array( $payload, 'Bitbucket push payload is missing repository metadata.' );
 
 		$payload               = $valid;
 		$payload['repository'] = 'repository';
-		yield 'non-array repository' => array( $payload );
+		yield 'non-array repository' => array( $payload, 'Bitbucket push payload is missing repository metadata.' );
 
 		$payload = $valid;
 		unset( $payload['repository']['full_name'] );
-		yield 'missing repository full name' => array( $payload );
+		yield 'missing repository full name' => array( $payload, 'Bitbucket push payload is missing repository metadata.' );
 
 		$payload                            = $valid;
 		$payload['repository']['full_name'] = 'workspace/../repository';
-		yield 'invalid repository full name' => array( $payload );
+		yield 'invalid repository full name' => array( $payload, 'Bitbucket push repository name is invalid.' );
 
 		$payload = $valid;
 		unset( $payload['repository']['uuid'] );
-		yield 'missing repository uuid' => array( $payload );
+		yield 'missing repository uuid' => array( $payload, 'Bitbucket push payload is missing repository metadata.' );
 
 		$payload                       = $valid;
 		$payload['repository']['uuid'] = '';
-		yield 'empty repository uuid' => array( $payload );
+		yield 'empty repository uuid' => array( $payload, 'Bitbucket push repository identifier is invalid.' );
 
 		$payload                       = $valid;
 		$payload['repository']['uuid'] = '   ';
-		yield 'blank repository uuid' => array( $payload );
+		yield 'blank repository uuid' => array( $payload, 'Bitbucket push repository identifier is invalid.' );
 
 		$payload                       = $valid;
 		$payload['repository']['uuid'] = 1234;
-		yield 'non-string repository uuid' => array( $payload );
+		yield 'non-string repository uuid' => array( $payload, 'Bitbucket push payload is missing repository metadata.' );
 
 		$payload = $valid;
 		unset( $payload['push'] );
-		yield 'missing push' => array( $payload );
+		yield 'missing push' => array( $payload, 'Bitbucket push payload is missing push changes.' );
 
 		$payload         = $valid;
 		$payload['push'] = 'push';
-		yield 'non-array push' => array( $payload );
+		yield 'non-array push' => array( $payload, 'Bitbucket push payload is missing push changes.' );
 
 		$payload = $valid;
 		unset( $payload['push']['changes'] );
-		yield 'missing changes' => array( $payload );
+		yield 'missing changes' => array( $payload, 'Bitbucket push payload is missing push changes.' );
 
 		$payload                    = $valid;
 		$payload['push']['changes'] = array( 'not' => 'a-list' );
-		yield 'non-list changes' => array( $payload );
+		yield 'non-list changes' => array( $payload, 'Bitbucket push payload is missing push changes.' );
 
 		$payload                    = $valid;
 		$payload['push']['changes'] = array();
-		yield 'empty changes' => array( $payload );
+		yield 'empty changes' => array( $payload, 'Bitbucket push payload is missing push changes.' );
 	}
 
 	#[DataProvider( 'malformed_branch_change_provider' )]
-	public function test_malformed_branch_entries_fail_the_whole_delivery_closed( mixed $change ): void {
+	public function test_malformed_branch_entries_fail_the_whole_delivery_closed( mixed $change, string $expected_message ): void {
 		$payload                    = $this->valid_push_payload();
 		$payload['push']['changes'] = array(
 			$this->branch_change( 'first', self::COMMIT_A ),
@@ -438,73 +456,75 @@ final class BitbucketWebhookNormalizerTest extends TestCase {
 
 		$this->assert_rejected(
 			400,
-			fn (): WebhookEnvelope => $this->normalizer()->normalize_webhook( $this->request( $body ) )
+			fn (): WebhookEnvelope => $this->normalizer()->normalize_webhook( $this->request( $body ) ),
+			'payload_invalid',
+			$expected_message
 		);
 	}
 
 	/**
-	 * @return iterable<string, array{mixed}>
+	 * @return iterable<string, array{mixed, string}>
 	 */
 	public static function malformed_branch_change_provider(): iterable {
 		$valid = self::static_branch_change( 'main', self::COMMIT_A );
 
-		yield 'non-array change' => array( 'change' );
+		yield 'non-array change' => array( 'change', 'Bitbucket push change entry is invalid.' );
 
 		$change = $valid;
 		unset( $change['new'] );
-		yield 'missing new field' => array( $change );
+		yield 'missing new field' => array( $change, 'Bitbucket push change entry is invalid.' );
 
 		$change           = $valid;
 		$change['closed'] = 'false';
-		yield 'non-boolean closed field' => array( $change );
+		yield 'non-boolean closed field' => array( $change, 'Bitbucket push change entry is invalid.' );
 
 		$change        = $valid;
 		$change['new'] = 'branch';
-		yield 'non-array new branch' => array( $change );
+		yield 'non-array new branch' => array( $change, 'Bitbucket push change target is invalid.' );
 
 		$change = $valid;
 		unset( $change['new']['type'] );
-		yield 'missing new type' => array( $change );
+		yield 'missing new type' => array( $change, 'Bitbucket push change target is invalid.' );
 
 		$change                = $valid;
 		$change['new']['type'] = array( 'branch' );
-		yield 'non-string new type' => array( $change );
+		yield 'non-string new type' => array( $change, 'Bitbucket push change target is invalid.' );
 
 		$change = $valid;
 		unset( $change['new']['name'] );
-		yield 'missing branch name' => array( $change );
+		yield 'missing branch name' => array( $change, 'Bitbucket push branch or commit is invalid.' );
 
 		$change                = $valid;
 		$change['new']['name'] = '';
-		yield 'empty branch name' => array( $change );
+		yield 'empty branch name' => array( $change, 'Bitbucket push branch or commit is invalid.' );
 
 		$change                = $valid;
 		$change['new']['name'] = "main\x00private";
-		yield 'branch name control byte' => array( $change );
+		yield 'branch name control byte' => array( $change, 'Bitbucket push branch or commit is invalid.' );
 
 		$change                = $valid;
 		$change['new']['name'] = str_repeat( 'b', 256 );
-		yield 'branch name too long' => array( $change );
+		yield 'branch name too long' => array( $change, 'Bitbucket push branch or commit is invalid.' );
 
 		$change = $valid;
 		unset( $change['new']['target'] );
-		yield 'missing branch target' => array( $change );
+		yield 'missing branch target' => array( $change, 'Bitbucket push branch or commit is invalid.' );
 
 		$change                  = $valid;
 		$change['new']['target'] = 'target';
-		yield 'non-array branch target' => array( $change );
+		yield 'non-array branch target' => array( $change, 'Bitbucket push branch or commit is invalid.' );
 
 		$change = $valid;
 		unset( $change['new']['target']['hash'] );
-		yield 'missing target hash' => array( $change );
+		yield 'missing target hash' => array( $change, 'Bitbucket push branch or commit is invalid.' );
 
 		$change                          = $valid;
 		$change['new']['target']['hash'] = '0123456789ab';
-		yield 'truncated target hash' => array( $change );
+		yield 'truncated target hash' => array( $change, 'Bitbucket push branch or commit is invalid.' );
 
 		$change                          = $valid;
 		$change['new']['target']['hash'] = str_repeat( 'g', 40 );
-		yield 'non-hex target hash' => array( $change );
+		yield 'non-hex target hash' => array( $change, 'Bitbucket push branch or commit is invalid.' );
 	}
 
 	public function test_tags_deletions_closed_branches_and_zero_hashes_are_ignored_per_change(): void {
@@ -534,23 +554,63 @@ final class BitbucketWebhookNormalizerTest extends TestCase {
 	}
 
 	public function test_all_filtered_changes_return_an_ignored_envelope(): void {
-		$payload                    = $this->valid_push_payload();
-		$payload['push']['changes'] = array(
-			array(
-				'closed' => true,
-				'new'    => null,
+		$cases = array(
+			'branch deletion' => array(
+				array(
+					array(
+						'closed' => false,
+						'new'    => null,
+					),
+				),
+				'ignored_deletion',
 			),
-			array(
-				'closed' => false,
-				'new'    => array( 'type' => 'tag' ),
+			'closed branch'   => array(
+				array(
+					array(
+						'closed' => true,
+						'new'    => self::static_branch_reference( 'closed', self::COMMIT_A ),
+					),
+				),
+				'ignored_deletion',
 			),
-			$this->branch_change( 'zero', self::ZERO_COMMIT ),
+			'tag ref'         => array(
+				array(
+					array(
+						'closed' => false,
+						'new'    => array( 'type' => 'tag' ),
+					),
+				),
+				'ignored_ref',
+			),
+			'zero commit'     => array(
+				array( $this->branch_change( 'zero', self::ZERO_COMMIT ) ),
+				'ignored_zero_commits',
+			),
+			'mixed skips'     => array(
+				array(
+					array(
+						'closed' => true,
+						'new'    => null,
+					),
+					array(
+						'closed' => false,
+						'new'    => array( 'type' => 'tag' ),
+					),
+					$this->branch_change( 'zero', self::ZERO_COMMIT ),
+				),
+				'ignored',
+			),
 		);
-		$body                       = $this->encode( $payload );
-		$envelope                   = $this->normalizer()->normalize_webhook( $this->request( $body ) );
 
-		self::assertTrue( $envelope->is_ignored() );
-		self::assertSame( array(), $envelope->get_events() );
+		foreach ( $cases as $context => [$changes, $expected_reason] ) {
+			$payload                    = $this->valid_push_payload();
+			$payload['push']['changes'] = $changes;
+			$envelope                   = $this->normalizer()->normalize_webhook( $this->request( $this->encode( $payload ) ) );
+
+			self::assertTrue( $envelope->is_ignored(), $context );
+			self::assertSame( $expected_reason, $envelope->get_reason(), $context );
+			self::assertSame( array(), $envelope->get_events(), $context );
+		}
 	}
 
 	#[DataProvider( 'authorized_scope_provider' )]
@@ -577,7 +637,8 @@ final class BitbucketWebhookNormalizerTest extends TestCase {
 
 		$this->assert_rejected(
 			401,
-			fn (): WebhookEnvelope => $normalizer->normalize_webhook( $this->verified_request( $body, $scope, $target ) )
+			fn (): WebhookEnvelope => $normalizer->normalize_webhook( $this->verified_request( $body, $scope, $target ) ),
+			'scope_mismatch'
 		);
 	}
 
@@ -842,13 +903,25 @@ final class BitbucketWebhookNormalizerTest extends TestCase {
 	/**
 	 * @param callable(): WebhookEnvelope $operation Normalizer operation expected to reject.
 	 */
-	private function assert_rejected( int $status_code, callable $operation ): void {
+	private function assert_rejected(
+		int $status_code,
+		callable $operation,
+		?string $expected_reason = null,
+		?string $expected_message = null
+	): void {
 		try {
 			$operation();
 			self::fail( 'Webhook request should have been rejected.' );
 		} catch ( WebhookRejected $exception ) {
 			self::assertSame( $status_code, $exception->get_status_code() );
+			if ( null !== $expected_reason ) {
+				self::assertSame( $expected_reason, $exception->get_reason() );
+			}
+			if ( null !== $expected_message ) {
+				self::assertSame( $expected_message, $exception->getMessage() );
+			}
 			self::assertNotSame( '', $exception->getMessage() );
+			self::assertSame( $exception->getMessage(), FailureText::display( $exception->getMessage(), 255 ) );
 			self::assertStringNotContainsString( self::OWNER_SECRET, $exception->getMessage() );
 			self::assertStringNotContainsString( self::OTHER_SECRET, $exception->getMessage() );
 			self::assertStringNotContainsString( self::BODY_CANARY, $exception->getMessage() );

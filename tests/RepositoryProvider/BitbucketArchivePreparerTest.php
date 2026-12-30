@@ -1318,6 +1318,26 @@ final class BitbucketArchivePreparerTest extends TestCase {
 			$this->assert_safe_failure( $exception );
 		}
 
+		$this->queue(
+			array(
+				$this->response(
+					403,
+					$this->error_body(),
+					array( 'Retry-After' => '55' )
+				),
+			)
+		);
+
+		try {
+			$this->preparer()->prepare_archive( $this->request( 'main', false ) );
+			self::fail( 'Expected 403 secondary rate-limited branch resolution to throw ProviderRequestFailed.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 403, $exception->getCode() );
+			self::assertSame( 'rate_limited_secondary', $exception->failure->reason );
+			self::assertSame( 55, $exception->failure->retry_after );
+			$this->assert_safe_failure( $exception );
+		}
+
 		$this->assert_no_archive_hooks();
 	}
 

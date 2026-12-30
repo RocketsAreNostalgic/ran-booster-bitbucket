@@ -141,28 +141,42 @@ final class BitbucketDiagnosticsBoundaryTest extends TestCase {
 		);
 
 		$fixtures = array(
-			'401' => array(
+			'401'              => array(
 				'response'       => $this->http_response( 401, '{"error":"secret-401-canary"}' ),
 				'status'         => ProviderDiagnosticResult::FAILED,
 				'code'           => 'bb.credential.invalid',
 				'failure_reason' => 'credential_rejected',
 				'retry_after'    => null,
 			),
-			'403' => array(
+			'401 expired'      => array(
+				'response'       => $this->http_response( 401, '{"error":"secret-401-canary"}', array( 'WWW-Authenticate' => 'Bearer error="expired_token"' ) ),
+				'status'         => ProviderDiagnosticResult::FAILED,
+				'code'           => 'bb.credential.invalid',
+				'failure_reason' => 'credential_expired',
+				'retry_after'    => null,
+			),
+			'403'              => array(
 				'response'       => $this->http_response( 403, '{"error":"secret-403-canary"}' ),
 				'status'         => ProviderDiagnosticResult::FAILED,
 				'code'           => 'bb.credential.denied',
 				'failure_reason' => 'permission_denied',
 				'retry_after'    => null,
 			),
-			'404' => array(
+			'403 rate limited' => array(
+				'response'       => $this->http_response( 403, '{"error":"secret-403-canary"}', array( 'Retry-After' => '90' ) ),
+				'status'         => ProviderDiagnosticResult::WARNING,
+				'code'           => 'bb.credential.rate_limited',
+				'failure_reason' => 'rate_limited_secondary',
+				'retry_after'    => 90,
+			),
+			'404'              => array(
 				'response'       => $this->http_response( 404, '{"error":"secret-404-canary"}' ),
 				'status'         => ProviderDiagnosticResult::FAILED,
 				'code'           => 'bb.credential.workspace_not_found',
 				'failure_reason' => 'http_4xx_other',
 				'retry_after'    => null,
 			),
-			'429' => array(
+			'429'              => array(
 				'response'       => $this->http_response( 429, '{"error":"secret-429-canary"}', array( 'Retry-After' => '180' ) ),
 				'status'         => ProviderDiagnosticResult::WARNING,
 				'code'           => 'bb.credential.rate_limited',
@@ -190,7 +204,7 @@ final class BitbucketDiagnosticsBoundaryTest extends TestCase {
 
 	public function test_repository_diagnostic_distinguishes_401_403_4xx_and_5xx_and_carries_unexpected_throwables(): void {
 		$fixtures = array(
-			'401'             => array(
+			'401'              => array(
 				'response'       => $this->http_response( 401, '{"error":"secret-401-canary"}' ),
 				'status'         => ProviderDiagnosticResult::FAILED,
 				'code'           => 'bb.repository.credential_rejected',
@@ -198,7 +212,7 @@ final class BitbucketDiagnosticsBoundaryTest extends TestCase {
 				'failure_reason' => 'credential_rejected',
 				'retry_after'    => null,
 			),
-			'403'             => array(
+			'403'              => array(
 				'response'       => $this->http_response( 403, '{"error":"secret-403-canary"}' ),
 				'status'         => ProviderDiagnosticResult::FAILED,
 				'code'           => 'bb.repository.denied',
@@ -206,7 +220,22 @@ final class BitbucketDiagnosticsBoundaryTest extends TestCase {
 				'failure_reason' => 'permission_denied',
 				'retry_after'    => null,
 			),
-			'404'             => array(
+			'403 rate limited' => array(
+				'response'       => $this->http_response(
+					403,
+					'{"error":"secret-403-canary"}',
+					array(
+						'X-RateLimit-Remaining' => '0',
+						'Retry-After'           => '120',
+					)
+				),
+				'status'         => ProviderDiagnosticResult::WARNING,
+				'code'           => 'bb.repository.rate_limited',
+				'failure_code'   => 403,
+				'failure_reason' => 'rate_limited',
+				'retry_after'    => 120,
+			),
+			'404'              => array(
 				'response'       => $this->http_response( 404, '{"error":"secret-404-canary"}' ),
 				'status'         => ProviderDiagnosticResult::FAILED,
 				'code'           => 'bb.repository.not_found',
@@ -214,7 +243,7 @@ final class BitbucketDiagnosticsBoundaryTest extends TestCase {
 				'failure_reason' => 'repository_not_found_or_no_access',
 				'retry_after'    => null,
 			),
-			'429'             => array(
+			'429'              => array(
 				'response'       => $this->http_response( 429, '{"error":"secret-429-canary"}', array( 'Retry-After' => '180' ) ),
 				'status'         => ProviderDiagnosticResult::WARNING,
 				'code'           => 'bb.repository.rate_limited',
@@ -222,7 +251,7 @@ final class BitbucketDiagnosticsBoundaryTest extends TestCase {
 				'failure_reason' => 'rate_limited',
 				'retry_after'    => 180,
 			),
-			'400'             => array(
+			'400'              => array(
 				'response'       => $this->http_response( 400, '{"error":"secret-400-canary"}' ),
 				'status'         => ProviderDiagnosticResult::FAILED,
 				'code'           => 'bb.repository.request_invalid',
@@ -230,7 +259,7 @@ final class BitbucketDiagnosticsBoundaryTest extends TestCase {
 				'failure_reason' => 'http_4xx_other',
 				'retry_after'    => null,
 			),
-			'422 empty repo'  => array(
+			'422 empty repo'   => array(
 				'response'       => $this->http_response( 200, '{"uuid":"{empty}","full_name":"acme/plugin","is_private":false,"mainbranch":null}' ),
 				'status'         => ProviderDiagnosticResult::FAILED,
 				'code'           => 'bb.repository.request_invalid',
@@ -238,7 +267,7 @@ final class BitbucketDiagnosticsBoundaryTest extends TestCase {
 				'failure_reason' => null,
 				'retry_after'    => null,
 			),
-			'500'             => array(
+			'500'              => array(
 				'response'       => $this->http_response( 500, '{"error":"secret-500-canary"}' ),
 				'status'         => ProviderDiagnosticResult::WARNING,
 				'code'           => 'bb.repository.server_error',
@@ -246,7 +275,7 @@ final class BitbucketDiagnosticsBoundaryTest extends TestCase {
 				'failure_reason' => 'http_5xx',
 				'retry_after'    => null,
 			),
-			'transport error' => array(
+			'transport error'  => array(
 				'response'       => new BitbucketCredentialValidationTransportError(),
 				'status'         => ProviderDiagnosticResult::WARNING,
 				'code'           => 'bb.repository.server_error',

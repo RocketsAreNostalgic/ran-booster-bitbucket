@@ -368,6 +368,51 @@ final class BitbucketCredentialValidatorTest extends TestCase {
 		$this->assert_message_does_not_contain_credential_or_response_material( $hostile->get_display_message() );
 	}
 
+	public function test_expired_401_and_rate_limited_403_headers_classify_distinctly_without_leaks(): void {
+		\RAN\Booster\Bitbucket\bitbucket_credential_validation_http_reset(
+			$this->response(
+				401,
+				'{"error":"' . self::RESPONSE_CANARY . '"}',
+				array( 'WWW-Authenticate' => 'Bearer error="expired_token", error_description="' . self::TOKEN . '"' )
+			)
+		);
+		$expired = $this->validator( $this->secrets() )->validate_credential( 'profile' );
+		self::assertSame( CredentialValidationResult::INVALID, $expired->reason );
+		self::assertNotNull( $expired->failure );
+		self::assertSame( 'credential_expired', $expired->failure->reason );
+		self::assertSame( 401, $expired->failure->http_status );
+		self::assertSame( 'The credential has expired.', $expired->get_display_message() );
+		$this->assert_message_does_not_contain_credential_or_response_material( $expired->get_display_message() );
+
+		foreach ( array(
+			'403 zero remaining' => array(
+				array(
+					'X-RateLimit-Remaining' => '0',
+					'Retry-After'           => '120',
+				),
+				'rate_limited',
+				120,
+			),
+			'403 retry-after'    => array(
+				array( 'Retry-After' => '60' ),
+				'rate_limited_secondary',
+				60,
+			),
+		) as $context => [$headers, $expected_reason, $expected_retry] ) {
+			\RAN\Booster\Bitbucket\bitbucket_credential_validation_http_reset(
+				$this->response( 403, '{"error":"' . self::RESPONSE_CANARY . '"}', $headers )
+			);
+			$limited = $this->validator( $this->secrets() )->validate_credential( 'profile' );
+
+			self::assertSame( CredentialValidationResult::RATE_LIMITED, $limited->reason, $context );
+			self::assertNotNull( $limited->failure, $context );
+			self::assertSame( $expected_reason, $limited->failure->reason, $context );
+			self::assertSame( 403, $limited->failure->http_status, $context );
+			self::assertSame( $expected_retry, $limited->failure->retry_after, $context );
+			$this->assert_message_does_not_contain_credential_or_response_material( $limited->get_display_message(), $context );
+		}
+	}
+
 	public function test_malformed_http_responses_fail_safely(): void {
 		$responses = array(
 			null,

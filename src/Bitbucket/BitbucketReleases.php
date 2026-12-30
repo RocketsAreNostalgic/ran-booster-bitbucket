@@ -567,8 +567,8 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 		}
 
 		$rate_limit = array(
-			'limited'     => 429 === $response->get_status(),
-			'remaining'   => null,
+			'limited'     => $response->is_rate_limited(),
+			'remaining'   => $response->get_rate_limit_remaining(),
 			'reset_at'    => $response->get_rate_limit_reset_at(),
 			'retry_after' => $response->get_retry_after(),
 		);

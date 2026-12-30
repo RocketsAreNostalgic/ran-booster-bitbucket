@@ -9,6 +9,7 @@ use RAN\RepositoryProvider\ProviderDiagnosticBudgetExceeded;
 use RAN\RepositoryProvider\ProviderDiagnosticRequest;
 use RAN\RepositoryProvider\ProviderDiagnosticResult;
 use RAN\RepositoryProvider\ProviderDiagnostics;
+use RAN\RepositoryProvider\ProviderFailure;
 use RAN\RepositoryProvider\ProviderRequestFailed;
 use RuntimeException;
 use Throwable;
@@ -143,6 +144,16 @@ final readonly class BitbucketDiagnostics implements ProviderDiagnostics {
 	private function repository_failure( RuntimeException $exception ): ProviderDiagnosticResult {
 		$code = (int) $exception->getCode();
 
+		if ( 429 === $code || in_array( ProviderFailure::carried( $exception )?->reason, array( 'rate_limited', 'rate_limited_secondary' ), true ) ) {
+			return new ProviderDiagnosticResult(
+				ProviderDiagnosticResult::WARNING,
+				'bb.repository.rate_limited',
+				'Bitbucket rate-limited the repository check.',
+				'Try the check again after the rate limit resets.',
+				$exception
+			);
+		}
+
 		if ( 401 === $code ) {
 			return new ProviderDiagnosticResult(
 				ProviderDiagnosticResult::FAILED,
@@ -169,16 +180,6 @@ final readonly class BitbucketDiagnostics implements ProviderDiagnostics {
 				'bb.repository.not_found',
 				'Bitbucket could not find the selected repository with this credential.',
 				'Check the repository name, workspace, and credential access.',
-				$exception
-			);
-		}
-
-		if ( 429 === $code ) {
-			return new ProviderDiagnosticResult(
-				ProviderDiagnosticResult::WARNING,
-				'bb.repository.rate_limited',
-				'Bitbucket rate-limited the repository check.',
-				'Try the check again after the rate limit resets.',
 				$exception
 			);
 		}

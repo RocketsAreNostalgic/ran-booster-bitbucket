@@ -917,6 +917,29 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 			self::assertNull( $carried->reset_at );
 			$this->assert_safe_message( $exception->getMessage() );
 		}
+
+		$this->queue(
+			array(
+				$this->response(
+					403,
+					'{"error":"' . self::RESPONSE_CANARY . '"}',
+					array(
+						'X-RateLimit-Remaining' => '0',
+						'Retry-After'           => '75',
+					)
+				),
+			)
+		);
+
+		try {
+			$this->browser()->repository( 'acme/plugin' );
+			self::fail( 'Expected 403 rate-limited lookup to throw ProviderRequestFailed.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 403, $exception->getCode() );
+			self::assertSame( 'rate_limited', $exception->failure->reason );
+			self::assertSame( 75, $exception->failure->retry_after );
+			$this->assert_safe_message( $exception->getMessage() );
+		}
 	}
 
 	private function browser( ?BitbucketRepositoryBrowserSecretsStub $secrets = null ): BitbucketRepositoryBrowser {

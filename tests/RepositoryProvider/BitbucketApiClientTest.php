@@ -387,6 +387,111 @@ final class BitbucketApiClientTest extends TestCase {
 		);
 	}
 
+	public function test_rate_limit_remaining_and_www_authenticate_headers_parse_as_typed_values_only(): void {
+		self::assertSame( 0, BitbucketApiClient::parse_rate_limit_remaining( array( 'headers' => array( 'X-RateLimit-Remaining' => '0' ) ) ) );
+		self::assertSame( 0, BitbucketApiClient::parse_rate_limit_remaining( array( 'headers' => array( 'X-RateLimit-Remaining' => '000' ) ) ) );
+		self::assertSame( 42, BitbucketApiClient::parse_rate_limit_remaining( array( 'headers' => array( 'X-RateLimit-Remaining' => '0042' ) ) ) );
+		self::assertSame( 0, BitbucketApiClient::parse_rate_limit_remaining( array( 'headers' => array( 'X-RateLimit-Remaining' => '10, 0' ) ) ) );
+		self::assertSame( 0, BitbucketApiClient::parse_rate_limit_remaining( array( 'headers' => array( 'X-RateLimit-Remaining' => array( '50', '0' ) ) ) ) );
+		self::assertSame( 25, BitbucketApiClient::parse_rate_limit_remaining( array( 'headers' => array( 'X-RateLimit-Remaining' => array( 'invalid', '25' ) ) ) ) );
+
+		foreach ( array( '', '-1', '1.5', 'zero', '0; token=' . self::TOKEN, '99999999999999999999999999999' ) as $invalid ) {
+			self::assertNull(
+				BitbucketApiClient::parse_rate_limit_remaining( array( 'headers' => array( 'X-RateLimit-Remaining' => $invalid ) ) ),
+				$invalid
+			);
+		}
+
+		self::assertTrue(
+			BitbucketApiClient::parse_www_authenticate_expired(
+				array( 'headers' => array( 'WWW-Authenticate' => 'Bearer realm="api", error="expired_token"' ) )
+			)
+		);
+		self::assertTrue(
+			BitbucketApiClient::parse_www_authenticate_expired(
+				array( 'headers' => array( 'WWW-Authenticate' => 'Bearer error="invalid_token", error_description="The access token expired; secret=' . self::TOKEN . '"' ) )
+			)
+		);
+
+		foreach ( array(
+			'',
+			'Basic realm="Bitbucket.org HTTP"',
+			'Basic realm="expired"',
+			'Bearer realm="api", error="invalid_token"',
+			'Bearer error="insufficient_scope", error_description="expired"',
+			"Bearer error=\"expired_token\"\n" . self::TOKEN,
+			'Bearer error="expired_token", realm="' . str_repeat( 'x', 2048 ) . '"',
+		) as $non_expired ) {
+			self::assertFalse(
+				BitbucketApiClient::parse_www_authenticate_expired( array( 'headers' => array( 'WWW-Authenticate' => $non_expired ) ) ),
+				$non_expired
+			);
+		}
+
+		$cases = array(
+			'401 expired'       => array(
+				401,
+				array( 'WWW-Authenticate' => 'Bearer error="expired_token", error_description="' . self::TOKEN . '"' ),
+				'credential_expired',
+				null,
+				null,
+				false,
+			),
+			'403 primary limit' => array(
+				403,
+				array(
+					'X-RateLimit-Remaining' => '0',
+					'Retry-After'           => '90',
+					'X-RateLimit-Reset'     => '1765850600',
+				),
+				'rate_limited',
+				90,
+				1765850600,
+				true,
+			),
+			'403 secondary'     => array(
+				403,
+				array( 'Retry-After' => '45' ),
+				'rate_limited_secondary',
+				45,
+				null,
+				true,
+			),
+			'429 secondary'     => array(
+				429,
+				array(
+					'X-RateLimit-Remaining' => '25',
+					'Retry-After'           => '30',
+				),
+				'rate_limited_secondary',
+				30,
+				null,
+				true,
+			),
+		);
+
+		foreach ( $cases as $context => [$status, $headers, $reason, $retry_after, $reset_at, $limited] ) {
+			\RAN\Booster\Bitbucket\bitbucket_credential_validation_http_reset(
+				array(
+					'response' => array( 'code' => $status ),
+					'body'     => '{"error":"' . $context . '"}',
+					'headers'  => $headers,
+				)
+			);
+			$response = ( new BitbucketApiClient() )->get( 'https://api.bitbucket.org/2.0/repositories/rockets-are-nostalgic?pagelen=1' );
+			$failure  = $response->to_provider_failure();
+
+			self::assertSame( $limited, $response->is_rate_limited(), $context );
+			self::assertNotNull( $failure, $context );
+			self::assertSame( $reason, $failure->reason, $context );
+			self::assertSame( $status, $failure->http_status, $context );
+			self::assertSame( $retry_after, $failure->retry_after, $context );
+			self::assertSame( $reset_at, $failure->reset_at, $context );
+			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- Verify raw response headers and secrets are never retained on BitbucketApiResponse.
+			self::assertStringNotContainsString( self::TOKEN, serialize( $response ), $context );
+		}
+	}
+
 	private function credential(): BitbucketCredential {
 		$secrets = new BitbucketCredentialValidationSecretsStub(
 			array(
