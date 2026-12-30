@@ -788,7 +788,7 @@ final class BitbucketReleasesTest extends TestCase {
 	}
 
 	public function test_access_tokens_authenticate_releases_with_bearer_enforce_scope_and_strip_on_s3_redirect(): void {
-		$token    = 'ATCTT3xFfGF0ReleasesBearerCanary001';
+		$token    = 'ATCTT3' . str_repeat( '0a1b', 8 );
 		$secrets  = new BitbucketRepositoryBrowserSecretsStub(
 			array(
 				'repo'    => $this->access_token( 'repository-access-token', $token, 'repository', 'my-plugin' ),
@@ -823,6 +823,17 @@ final class BitbucketReleasesTest extends TestCase {
 		$redirect = $resolve_redirect( $download['url'], 'https://bbuseruploads.s3.amazonaws.com/signed/my-plugin-2.0.0.zip', $download['redirect_origins'], $download['allowed_origins'] );
 		self::assertIsArray( $redirect );
 		self::assertTrue( $redirect['strip_auth'] ?? null );
+
+		// Project access token fails closed on list_releases() before /downloads or /refs/tags when repository belongs to another project.
+		$this->queue( array( $this->response( 200, '{"uuid":"' . self::REPOSITORY_UUID . '","full_name":"acme/my-plugin","project":{"key":"OTHER"}}' ) ) );
+		try {
+			$releases->list_releases( new RepositoryReference( 'acme/my-plugin', self::REPOSITORY_UUID, true, 'project' ) );
+			self::fail( 'Expected project-access-token list_releases() mismatch to fail.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'permission_denied', $exception->failure->reason );
+			self::assertCount( 1, $this->requests() );
+			self::assertSame( 'https://api.bitbucket.org/2.0/repositories/acme/my-plugin?fields=uuid%2Cfull_name%2Cproject.key', $this->requests()[0]['url'] );
+		}
 
 		// Project access token fails closed when tag repository belongs to another project.
 		$this->queue( array( $this->response( 200, '{"name":"v2.0.0","target":{"hash":"' . self::COMMIT . '","repository":{"full_name":"acme/my-plugin","uuid":"' . self::REPOSITORY_UUID . '","project":{"key":"OTHER"}}}}' ) ) );

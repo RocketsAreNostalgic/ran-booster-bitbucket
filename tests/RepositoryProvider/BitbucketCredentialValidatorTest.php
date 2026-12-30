@@ -481,7 +481,7 @@ final class BitbucketCredentialValidatorTest extends TestCase {
 
 	#[DataProvider( 'access_token_validation_cases' )]
 	public function test_validates_resource_scoped_access_tokens_with_bearer_header( string $kind, ?string $scope_key, ?string $scope_value, string $expected_url, string $body ): void {
-		$token   = 'ATCTT3xFfGF0ValidatorBearerCanary01';
+		$token   = 'ATCTT3' . str_repeat( '0a1b', 8 );
 		$secrets = new BitbucketCredentialValidationSecretsStub( array( 'profile' => $this->access_token_material( $kind, $token, $scope_key, $scope_value ) ) );
 		\RAN\Booster\Bitbucket\bitbucket_credential_validation_http_reset( $this->response( 200, $body ) );
 		$result   = $this->validator( $secrets )->validate_credential( 'profile' );
@@ -495,7 +495,7 @@ final class BitbucketCredentialValidatorTest extends TestCase {
 	}
 
 	public function test_repository_access_token_validation_rejects_mismatched_repository_payload(): void {
-		$secrets = new BitbucketCredentialValidationSecretsStub( array( 'profile' => $this->access_token_material( 'repository-access-token', 'ATCTT3xFfGF0ValidatorBearerCanary02', 'repository', 'my-plugin' ) ) );
+		$secrets = new BitbucketCredentialValidationSecretsStub( array( 'profile' => $this->access_token_material( 'repository-access-token', 'ATCTT3' . str_repeat( '0a1b', 7 ) . '02', 'repository', 'my-plugin' ) ) );
 		foreach ( array( '{"values":[]}', '{"uuid":"","full_name":"acme/my-plugin"}', '{"uuid":"{id}","full_name":"acme/other"}' ) as $body ) {
 			\RAN\Booster\Bitbucket\bitbucket_credential_validation_http_reset( $this->response( 200, $body ) );
 			self::assertSame( CredentialValidationResult::INVALID_RESPONSE, $this->validator( $secrets )->validate_credential( 'profile' )->reason, $body );

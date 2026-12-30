@@ -8,6 +8,7 @@ use RAN\RepositoryProvider\CredentialValidationResult;
 use RAN\RepositoryProvider\CredentialValidator;
 use RAN\RepositoryProvider\ProviderFailure;
 use RuntimeException;
+use Throwable;
 
 /**
  * Validates saved Bitbucket Cloud API tokens and resource-scoped access tokens against their configured scope endpoint.
@@ -27,7 +28,7 @@ final readonly class BitbucketCredentialValidator implements CredentialValidator
 	public function describe_credential_kind( string $credential_id ): ?string {
 		try {
 			return $this->credentials->load( $credential_id )->get_kind();
-		} catch ( BitbucketCredentialException ) {
+		} catch ( Throwable ) {
 			return null;
 		}
 	}

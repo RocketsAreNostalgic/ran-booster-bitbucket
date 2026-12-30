@@ -16,10 +16,12 @@ Bitbucket Cloud support for RAN Booster, by Rockets Are Nostalgic.
 
 This add-on restores the familiar Bitbucket Cloud tab in a compatible RAN
 Booster installation. It supports public and private repository discovery,
-API-token credential validation, archive preparation, published releases over
-Bitbucket Downloads and Tags, webhook handling and diagnostics. Its add-on-owned
-Documentation guide covers API-token permissions, package connection, manual
-webhook setup, Transporter recovery, deactivation and support.
+Atlassian User API token and resource-scoped Access Token (Repository, Project,
+and Workspace) credential validation, archive preparation (with User API tokens
+for private branch ZIPs), published releases over Bitbucket Downloads and Tags,
+webhook handling and diagnostics. Its add-on-owned Documentation guide covers
+token permissions, `RAN_BOOSTER_BB_TOKEN` constant formats, package connection,
+manual webhook setup, Transporter recovery, deactivation and support.
 
 This free official add-on is distributed as a verified GitHub release artifact,
 not through WordPress.org. It also serves as the production-shaped reference for

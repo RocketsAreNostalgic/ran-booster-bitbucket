@@ -1195,7 +1195,7 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 	}
 
 	public function test_access_tokens_enforce_scope_in_browse_lookup_and_path_exists(): void {
-		$token   = 'ATCTT3xFfGF0BrowserBearerCanary0001';
+		$token   = 'ATCTT3' . str_repeat( '0a1b', 8 );
 		$secrets = $this->secrets(
 			array(
 				'repo'    => $this->access_token( 'repository-access-token', $token, 'repository', 'plugin' ),

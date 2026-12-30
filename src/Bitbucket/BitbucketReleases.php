@@ -88,6 +88,13 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 		$credential  = $this->resolve_credential( $repository, $workspace, $repo_slug );
 		$rate_limit  = self::empty_rate_limit();
 
+		if ( null !== $credential?->get_project() ) {
+			$expected_repo_id = is_string( $repository->provider_repository_id ) && '' !== trim( $repository->provider_repository_id )
+				? trim( $repository->provider_repository_id )
+				: null;
+			$this->probe_repository_identity( $workspace, $repo_slug, $coordinates->get_full_name(), $expected_repo_id, $credential, $rate_limit );
+		}
+
 		$downloads_result = $this->fetch_downloads( $workspace, $repo_slug, $credential, $rate_limit );
 		$downloads        = $downloads_result['downloads'];
 		$search_exhausted = $downloads_result['exhausted'];
@@ -479,7 +486,7 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 		string $workspace,
 		string $repo_slug,
 		string $expected_full_name,
-		string $expected_repo_id,
+		?string $expected_repo_id,
 		#[SensitiveParameter] ?BitbucketCredential $credential,
 		array &$rate_limit
 	): void {
@@ -500,7 +507,7 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 	private function assert_repository_identity(
 		mixed $repository,
 		string $expected_full_name,
-		string $expected_repo_id,
+		?string $expected_repo_id,
 		#[SensitiveParameter] ?BitbucketCredential $credential = null
 	): void {
 		$returned_full_name = is_array( $repository ) ? ( $repository['full_name'] ?? null ) : null;
@@ -508,13 +515,12 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 
 		if ( ! is_string( $returned_full_name )
 			|| 0 !== strcasecmp( $expected_full_name, $returned_full_name )
-			|| ! is_string( $returned_uuid )
-			|| '' === trim( $returned_uuid )
+			|| ( null !== $expected_repo_id && ( ! is_string( $returned_uuid ) || '' === trim( $returned_uuid ) ) )
 		) {
 			throw new ProviderRequestFailed( new ProviderFailure( 'response_invalid' ) );
 		}
 
-		if ( ! hash_equals( $expected_repo_id, $returned_uuid ) ) {
+		if ( null !== $expected_repo_id && ! hash_equals( $expected_repo_id, $returned_uuid ) ) {
 			throw new ProviderRequestFailed( new ProviderFailure( 'repository_identity_changed' ) );
 		}
 

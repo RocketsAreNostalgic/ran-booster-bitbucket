@@ -1513,7 +1513,7 @@ final class BitbucketArchivePreparerTest extends TestCase {
 
 	#[DataProvider( 'access_token_kinds' )]
 	public function test_private_branch_archive_with_access_token_fails_closed_before_http_with_guidance( string $kind, ?string $scope_key, ?string $scope_value ): void {
-		$token   = 'ATCTT3xFfGF0ArchiveBearerCanary0001';
+		$token   = 'ATCTT3' . str_repeat( '0a1b', 8 );
 		$secrets = $this->secrets( array( 'at' => $this->access_token( $kind, $token, $scope_key, $scope_value ) ) );
 
 		try {
@@ -1536,7 +1536,7 @@ final class BitbucketArchivePreparerTest extends TestCase {
 	}
 
 	public function test_public_archive_with_access_token_enforces_scope_and_blocks_private_visibility_flip(): void {
-		$token   = 'ATCTT3xFfGF0ArchiveBearerCanary0002';
+		$token   = 'ATCTT3' . str_repeat( '0a1b', 7 ) . '02';
 		$secrets = $this->secrets(
 			array(
 				'repo'    => $this->access_token( 'repository-access-token', $token, 'repository', 'example' ),

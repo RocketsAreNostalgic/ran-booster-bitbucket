@@ -147,7 +147,7 @@ final class BitbucketCredentialTest extends TestCase {
 		bool $allows_other_repo,
 		bool $allows_other_project
 	): void {
-		$token      = 'ATCTT3xFfGF0SyntheticBearerCanary0001';
+		$token      = 'ATCTT3' . str_repeat( '0a1b', 8 );
 		$credential = BitbucketCredential::from_material( self::WORKSPACE, null, $token, $kind, $project, $repository );
 		$arguments  = $credential->authorize( array( 'headers' => array( 'Accept' => 'application/json' ) ) );
 		$expected   = array_filter(
@@ -178,12 +178,13 @@ final class BitbucketCredentialTest extends TestCase {
 	}
 
 	public function test_from_material_rejects_invalid_access_token_scopes_and_whitespace(): void {
+		$token = 'ATCTT3' . str_repeat( '0a1b', 6 );
 		foreach ( array(
-			array( self::WORKSPACE, self::EMAIL, 'ATCTT3xFfGF0Canary0001', BitbucketCredentialPolicy::KIND_WORKSPACE_ACCESS_TOKEN, null, null ),
+			array( self::WORKSPACE, self::EMAIL, $token, BitbucketCredentialPolicy::KIND_WORKSPACE_ACCESS_TOKEN, null, null ),
 			array( self::WORKSPACE, null, 'ATCTT3 bad space', BitbucketCredentialPolicy::KIND_WORKSPACE_ACCESS_TOKEN, null, null ),
-			array( self::WORKSPACE, null, 'ATCTT3xFfGF0Canary0001', BitbucketCredentialPolicy::KIND_PROJECT_ACCESS_TOKEN, 'bad-key!', null ),
-			array( self::WORKSPACE, null, 'ATCTT3xFfGF0Canary0001', BitbucketCredentialPolicy::KIND_REPOSITORY_ACCESS_TOKEN, null, '../escape' ),
-			array( self::WORKSPACE, null, 'ATCTT3xFfGF0Canary0001', BitbucketCredentialPolicy::KIND_WORKSPACE_ACCESS_TOKEN, 'PROJ', null ),
+			array( self::WORKSPACE, null, $token, BitbucketCredentialPolicy::KIND_PROJECT_ACCESS_TOKEN, 'bad-key!', null ),
+			array( self::WORKSPACE, null, $token, BitbucketCredentialPolicy::KIND_REPOSITORY_ACCESS_TOKEN, null, '../escape' ),
+			array( self::WORKSPACE, null, $token, BitbucketCredentialPolicy::KIND_WORKSPACE_ACCESS_TOKEN, 'PROJ', null ),
 		) as $args ) {
 			try {
 				BitbucketCredential::from_material( ...$args );

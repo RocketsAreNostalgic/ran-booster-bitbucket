@@ -161,7 +161,7 @@ final class SensitiveParameterCoverageTest extends TestCase {
 	public function test_exceptions_thrown_from_secret_carrying_methods_redact_trace_arguments(): void {
 		$email_canary  = 'trace-email-canary@example.test';
 		$token_canary  = 'trace-token-canary-0001';
-		$bearer_canary = 'ATCTT3xFfGF0TraceBearerCanary0001';
+		$bearer_canary = 'ATCTT3' . str_repeat( '0a1b', 8 );
 		$secret_canary = 'trace-webhook-secret-canary';
 
 		$cases = array(
