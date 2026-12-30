@@ -8,18 +8,29 @@ use RAN\RepositoryProvider\CredentialValidationResult;
 use RAN\RepositoryProvider\CredentialValidator;
 use RAN\RepositoryProvider\ProviderFailure;
 use RuntimeException;
+use Throwable;
 
 /**
- * Validates saved Bitbucket Cloud API tokens against their configured workspace endpoint.
+ * Validates saved Bitbucket Cloud API tokens and resource-scoped access tokens against their configured scope endpoint.
  */
 final readonly class BitbucketCredentialValidator implements CredentialValidator {
 
-	private const API_BASE = 'https://api.bitbucket.org/2.0/repositories/';
+	private const API_BASE          = 'https://api.bitbucket.org/2.0/repositories/';
+	private const REPOSITORY_FIELDS = 'uuid,full_name';
 
 	public function __construct(
 		private BitbucketCredentialLoader $credentials,
 		private BitbucketApiClient $api
 	) {
+	}
+
+	/** Return the validated credential kind for diagnostics without exposing secret material. */
+	public function describe_credential_kind( string $credential_id ): ?string {
+		try {
+			return $this->credentials->load( $credential_id )->get_kind();
+		} catch ( Throwable ) {
+			return null;
+		}
 	}
 
 	public function validate_credential( string $credential_id, float|int $timeout = 15, int $response_size = 262144 ): CredentialValidationResult {
@@ -29,7 +40,24 @@ final readonly class BitbucketCredentialValidator implements CredentialValidator
 			return CredentialValidationResult::unavailable();
 		}
 
-		$url = self::API_BASE . rawurlencode( $credential->get_workspace() ) . '?pagelen=1';
+		$repository = $credential->get_repository();
+		$project    = $credential->get_project();
+		$workspace  = rawurlencode( $credential->get_workspace() );
+		if ( null !== $repository ) {
+			$url = self::API_BASE . $workspace . '/' . rawurlencode( $repository ) . '?' . http_build_query( array( 'fields' => self::REPOSITORY_FIELDS ), '', '&', PHP_QUERY_RFC3986 );
+		} elseif ( null !== $project ) {
+			$url = self::API_BASE . $workspace . '?' . http_build_query(
+				array(
+					'pagelen' => 1,
+					'q'       => 'project.key="' . $project . '"',
+				),
+				'',
+				'&',
+				PHP_QUERY_RFC3986
+			);
+		} else {
+			$url = self::API_BASE . $workspace . '?pagelen=1';
+		}
 
 		try {
 			$response = $this->api->get( $url, $credential, $timeout, $response_size );
@@ -62,6 +90,20 @@ final readonly class BitbucketCredentialValidator implements CredentialValidator
 		}
 
 		$body = json_decode( $response->get_body() );
+
+		if ( null !== $repository ) {
+			$expected_full_name = $credential->get_workspace() . '/' . $repository;
+			if ( ! is_object( $body )
+				|| ! is_string( $body->uuid ?? null )
+				|| '' === trim( $body->uuid )
+				|| ! is_string( $body->full_name ?? null )
+				|| 0 !== strcasecmp( $expected_full_name, trim( $body->full_name ) )
+			) {
+				return CredentialValidationResult::invalid_response();
+			}
+
+			return CredentialValidationResult::valid();
+		}
 
 		if ( ! is_object( $body )
 			|| ! isset( $body->values )

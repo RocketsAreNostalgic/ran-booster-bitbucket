@@ -139,7 +139,14 @@ final class BitbucketCredentialPolicyTest extends TestCase {
 		$gitlab_message = 'This token looks like a GitLab token. Paste a Bitbucket Cloud API token instead.';
 		$shape_message  = 'Enter a Bitbucket Cloud API token containing 16 to 512 printable characters without spaces.';
 
-		yield 'unsupported credential kind' => array( 'app-password', self::TOKEN, InvalidCredentialInput::CREDENTIAL_KIND_MISMATCH, 'Bitbucket supports only Atlassian API tokens.' );
+		yield 'unsupported credential kind' => array( 'app-password', self::TOKEN, InvalidCredentialInput::CREDENTIAL_KIND_MISMATCH, 'Bitbucket supports only Atlassian API tokens and Bitbucket access tokens.' );
+		yield 'access token prefix on api-token' => array( 'api-token', 'ATCTT3xFfGF0' . str_repeat( 'Cd34_-', 8 ), InvalidCredentialInput::CREDENTIAL_KIND_MISMATCH, 'This token looks like a Bitbucket access token. Choose a workspace, project or repository access token instead.' );
+		yield 'api token prefix on workspace access token' => array( 'workspace-access-token', 'ATATT3xFfGF0' . str_repeat( 'Ab12_-', 8 ), InvalidCredentialInput::CREDENTIAL_KIND_MISMATCH, 'This token looks like an Atlassian API token. Choose Bitbucket API token instead.' );
+		yield 'api token prefix on project access token' => array( 'project-access-token', 'ATATT3xFfGF0' . str_repeat( 'Ab12_-', 8 ), InvalidCredentialInput::CREDENTIAL_KIND_MISMATCH, 'This token looks like an Atlassian API token. Choose Bitbucket API token instead.' );
+		yield 'api token prefix on repository access token' => array( 'repository-access-token', 'ATATT3xFfGF0' . str_repeat( 'Ab12_-', 8 ), InvalidCredentialInput::CREDENTIAL_KIND_MISMATCH, 'This token looks like an Atlassian API token. Choose Bitbucket API token instead.' );
+		yield 'github prefix on access token' => array( 'repository-access-token', 'ghp_' . str_repeat( 'a', 36 ), InvalidCredentialInput::INVALID_SECRET_SHAPE, 'This token looks like a GitHub token. Paste a Bitbucket Cloud access token instead.' );
+		yield 'gitlab prefix on access token' => array( 'project-access-token', 'glpat-' . str_repeat( 'a', 24 ), InvalidCredentialInput::INVALID_SECRET_SHAPE, 'This token looks like a GitLab token. Paste a Bitbucket Cloud access token instead.' );
+		yield 'short access token' => array( 'workspace-access-token', str_repeat( 'a', 15 ), InvalidCredentialInput::INVALID_SECRET_SHAPE, 'Enter a Bitbucket Cloud access token containing 16 to 512 printable characters without spaces.' );
 		yield 'github classic pat prefix' => array( 'api-token', 'ghp_' . str_repeat( 'a', 36 ), InvalidCredentialInput::INVALID_SECRET_SHAPE, $github_message );
 		yield 'github fine-grained pat prefix' => array( 'api-token', 'github_pat_' . str_repeat( 'a', 40 ), InvalidCredentialInput::INVALID_SECRET_SHAPE, $github_message );
 		yield 'github oauth prefix' => array( 'api-token', 'gho_' . str_repeat( 'a', 36 ), InvalidCredentialInput::INVALID_SECRET_SHAPE, $github_message );
@@ -183,12 +190,98 @@ final class BitbucketCredentialPolicyTest extends TestCase {
 			str_repeat( 'a', 16 ),
 			str_repeat( 'b', 512 ),
 			'ATATT3xFfGF0' . str_repeat( 'Ab12_-', 28 ) . '=ABCD1234',
-			'ATCTT3xFfGF0' . str_repeat( 'Cd34_-', 28 ) . '=EFGH5678',
 		) as $valid_secret ) {
 			$policy->validate_submitted_credential( $metadata, $valid_secret );
 		}
 
-		$this->addToAssertionCount( 4 );
+		$access_secret = 'ATCTT3xFfGF0' . str_repeat( 'Cd34_-', 28 ) . '=EFGH5678';
+		foreach ( BitbucketCredentialPolicy::ACCESS_TOKEN_KINDS as $kind ) {
+			$policy->validate_submitted_credential(
+				array(
+					'label'         => 'Access token',
+					'kind'          => $kind,
+					'configuration' => array( 'workspace' => 'rockets-are-nostalgic' ),
+				),
+				$access_secret
+			);
+		}
+
+		$this->addToAssertionCount( 6 );
+	}
+
+	/** @return iterable<string, array{string, array<string, mixed>, array<string, string>}> */
+	public static function access_token_constant_cases(): iterable {
+		$token = 'ATCTT3xFfGF0' . str_repeat( 'Cd34_-', 8 );
+		yield 'workspace' => array( 'workspace-access-token', self::access_constant( 'workspace-access-token', ' acme ', ' ' . $token . ' ' ), array( 'workspace' => 'acme' ) );
+		yield 'project' => array( 'project-access-token', self::access_constant( 'project-access-token', 'acme', $token, 'project', ' PROJ_1 ' ), self::pair( 'workspace', 'acme', 'project', 'PROJ_1' ) );
+		yield 'repository' => array( 'repository-access-token', self::access_constant( 'repository-access-token', 'acme', $token, 'repository', ' my.plugin ' ), self::pair( 'workspace', 'acme', 'repository', 'my.plugin' ) );
+	}
+
+	/**
+	 * @param array<string, mixed>  $constant_value
+	 * @param array<string, string> $expected_config
+	 */
+	#[DataProvider( 'access_token_constant_cases' )]
+	public function test_normalizes_and_loads_access_token_constants( string $kind, array $constant_value, array $expected_config ): void {
+		$policy     = new BitbucketCredentialPolicy();
+		$credential = $policy->credential_from_constants( array( 'RAN_BOOSTER_BB_TOKEN' => $constant_value ) );
+
+		self::assertSame(
+			array(
+				'label'         => 'Deployment configuration',
+				'kind'          => $kind,
+				'configuration' => $expected_config,
+				'secret'        => trim( (string) $constant_value['token'] ),
+			),
+			$credential
+		);
+	}
+
+	/** @return iterable<string, array{array<string, mixed>, string}> */
+	public static function invalid_access_token_constants(): iterable {
+		$token = 'ATCTT3xFfGF0' . str_repeat( 'Cd34_-', 8 );
+		yield 'unknown kind' => array( self::access_constant( 'app-password', 'acme', $token ), InvalidCredentialInput::CREDENTIAL_KIND_MISMATCH );
+		yield 'non-string kind' => array( self::access_constant( 123, 'acme', $token ), InvalidCredentialInput::INVALID_CONFIGURATION );
+		yield 'email on workspace token' => array( self::access_constant( 'workspace-access-token', 'acme', $token, 'email', self::EMAIL ), InvalidCredentialInput::INVALID_CONFIGURATION );
+		yield 'invalid project key' => array( self::access_constant( 'project-access-token', 'acme', $token, 'project', 'bad-project!' ), InvalidCredentialInput::INVALID_CONFIGURATION );
+		yield 'invalid repository slug' => array( self::access_constant( 'repository-access-token', 'acme', $token, 'repository', '../escape' ), InvalidCredentialInput::INVALID_CONFIGURATION );
+		yield 'api token prefix in access token constant' => array( self::access_constant( 'workspace-access-token', 'acme', 'ATATT3xFfGF0' . str_repeat( 'Ab12_-', 8 ) ), InvalidCredentialInput::CREDENTIAL_KIND_MISMATCH );
+	}
+
+	/** @param array<string, mixed> $constant_value */
+	#[DataProvider( 'invalid_access_token_constants' )]
+	public function test_rejects_invalid_access_token_constants_fail_closed( array $constant_value, string $expected_reason ): void {
+		$policy = new BitbucketCredentialPolicy();
+		try {
+			$policy->credential_from_constants( array( 'RAN_BOOSTER_BB_TOKEN' => $constant_value ) );
+			self::fail( 'Expected InvalidCredentialInput.' );
+		} catch ( InvalidCredentialInput $exception ) {
+			self::assertSame( $expected_reason, $exception->reason );
+			self::assertSame( $exception->getMessage(), FailureText::display( $exception->getMessage(), 255 ) );
+			self::assertStringNotContainsString( 'ATCTT3', $exception->getMessage() );
+			self::assertStringNotContainsString( 'ATATT3', $exception->getMessage() );
+		}
+	}
+
+	/** @return array<string, mixed> */
+	private static function access_constant( mixed $kind, mixed $workspace, mixed $token, ?string $scope_key = null, mixed $scope_value = null ): array {
+		$entry = array(
+			'kind'      => $kind,
+			'workspace' => $workspace,
+			'token'     => $token,
+		);
+		if ( null !== $scope_key ) {
+			$entry[ $scope_key ] = $scope_value;
+		}
+		return $entry;
+	}
+
+	/** @return array<string, string> */
+	private static function pair( string $first_key, string $first_value, string $second_key, string $second_value ): array {
+		return array(
+			$first_key  => $first_value,
+			$second_key => $second_value,
+		);
 	}
 
 	public function test_invalid_credential_input_never_leaks_submitted_sentinel_values(): void {

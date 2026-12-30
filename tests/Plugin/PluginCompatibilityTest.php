@@ -258,8 +258,10 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertFalse( $result['implements_webhook_lifecycle'] );
 		self::assertSame(
 			array(
-				'workspace' => false,
-				'email'     => false,
+				'workspace'  => false,
+				'email'      => false,
+				'project'    => false,
+				'repository' => false,
 			),
 			$result['credential_fields_host_determining']
 		);
@@ -301,8 +303,10 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertFalse( $result['implements_webhook_lifecycle'] );
 		self::assertSame(
 			array(
-				'workspace' => false,
-				'email'     => false,
+				'workspace'  => false,
+				'email'      => false,
+				'project'    => false,
+				'repository' => false,
 			),
 			$result['credential_fields_host_determining']
 		);
@@ -354,6 +358,8 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertIsString( $guide );
 		self::assertStringNotContainsString( '<details', $guide );
 		self::assertStringContainsString( 'Repositories: Read (read:repository:bitbucket)', $guide );
+		self::assertStringContainsString( 'Repository, Project, or Workspace Access Token', $guide );
+		self::assertStringContainsString( 'repository-access-token', $guide );
 		self::assertStringContainsString( 'trusted credential-bearing provider code', $guide );
 		self::assertStringContainsString( 'may request individual Bitbucket credentials from that namespace more than once', $guide );
 		self::assertStringContainsString( 'cannot enumerate or read another provider’s credentials', $guide );

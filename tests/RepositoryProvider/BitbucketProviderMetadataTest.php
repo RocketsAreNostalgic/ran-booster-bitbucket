@@ -50,6 +50,12 @@ final class BitbucketProviderMetadataTest extends TestCase {
 			$setup->releases_documentation_url
 		);
 		self::assertStringContainsString( 'Bitbucket Cloud Standard or Premium plan', $setup->credential_summary );
+		self::assertStringContainsString( 'Repository, Project, or Workspace Access Token', $setup->credential_summary );
+		self::assertStringNotContainsString( 'workspace, project or repository access tokens are not supported', $setup->credential_summary );
+		self::assertContains(
+			'https://support.atlassian.com/bitbucket-cloud/docs/access-tokens/',
+			array_column( $setup->credential_links, 'url' )
+		);
 		self::assertSame(
 			'https://support.atlassian.com/bitbucket-cloud/docs/manage-webhooks/',
 			$setup->webhook_documentation_url
@@ -66,16 +72,24 @@ final class BitbucketProviderMetadataTest extends TestCase {
 		self::assertNotNull( $admin );
 
 		$host_determining = array();
+		$kind_codes       = array();
 		foreach ( $admin->credential_kinds as $kind ) {
+			$kind_codes[] = $kind->code;
 			foreach ( $kind->fields as $field ) {
 				$host_determining[ $field->key ] = $field->host_determining;
 			}
 		}
 
 		self::assertSame(
+			array( 'api-token', 'workspace-access-token', 'project-access-token', 'repository-access-token' ),
+			$kind_codes
+		);
+		self::assertSame(
 			array(
-				'workspace' => false,
-				'email'     => false,
+				'workspace'  => false,
+				'email'      => false,
+				'project'    => false,
+				'repository' => false,
 			),
 			$host_determining
 		);

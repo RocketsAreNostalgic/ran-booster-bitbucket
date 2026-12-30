@@ -83,31 +83,43 @@ final readonly class BitbucketDiagnostics implements ProviderDiagnostics {
 			return $this->unavailable_result( 'bb.credential.unavailable', 'Bitbucket credential validation could not be completed.', $carried_failure );
 		}
 
+		$kind = $this->credentials->describe_credential_kind( $credential_id );
+
 		if ( 'permission_denied' === $result->failure?->reason ) {
 			return new ProviderDiagnosticResult(
 				ProviderDiagnosticResult::FAILED,
 				'bb.credential.denied',
 				'Bitbucket denied access with the selected credential.',
-				'Check the API token scope and workspace access.',
+				match ( $kind ) {
+					BitbucketCredentialPolicy::KIND_REPOSITORY_ACCESS_TOKEN => 'Check the repository access token permissions and repository slug.',
+					BitbucketCredentialPolicy::KIND_PROJECT_ACCESS_TOKEN    => 'Check the project access token permissions and project key.',
+					BitbucketCredentialPolicy::KIND_WORKSPACE_ACCESS_TOKEN  => 'Check the workspace access token permissions and workspace access.',
+					default                                                 => 'Check the API token scope and workspace access.',
+				},
 				$carried_failure
 			);
 		}
 
 		if ( 404 === $result->failure?->http_status ) {
-			return new ProviderDiagnosticResult(
-				ProviderDiagnosticResult::FAILED,
-				'bb.credential.workspace_not_found',
-				'Bitbucket could not find the configured workspace.',
-				'Check the workspace slug and credential access.',
-				$carried_failure
-			);
+			list( $code, $message, $remediation ) = match ( $kind ) {
+				BitbucketCredentialPolicy::KIND_REPOSITORY_ACCESS_TOKEN => array( 'bb.credential.repository_not_found', 'Bitbucket could not find the configured repository.', 'Check the workspace slug, repository slug, and repository access token.' ),
+				BitbucketCredentialPolicy::KIND_PROJECT_ACCESS_TOKEN    => array( 'bb.credential.project_not_found', 'Bitbucket could not find the configured workspace or project.', 'Check the workspace slug, project key, and project access token.' ),
+				default                                                 => array( 'bb.credential.workspace_not_found', 'Bitbucket could not find the configured workspace.', 'Check the workspace slug and credential access.' ),
+			};
+
+			return new ProviderDiagnosticResult( ProviderDiagnosticResult::FAILED, $code, $message, $remediation, $carried_failure );
 		}
 
 		return new ProviderDiagnosticResult(
 			ProviderDiagnosticResult::FAILED,
 			'bb.credential.invalid',
 			'Bitbucket did not accept the selected credential.',
-			'Check the workspace, account email, API token, scope, and expiry.',
+			match ( $kind ) {
+				BitbucketCredentialPolicy::KIND_REPOSITORY_ACCESS_TOKEN => 'Check the workspace, repository slug, access token, permissions, and expiry.',
+				BitbucketCredentialPolicy::KIND_PROJECT_ACCESS_TOKEN    => 'Check the workspace, project key, access token, permissions, and expiry.',
+				BitbucketCredentialPolicy::KIND_WORKSPACE_ACCESS_TOKEN  => 'Check the workspace, access token, permissions, and expiry.',
+				default                                                 => 'Check the workspace, account email, API token, scope, and expiry.',
+			},
 			$carried_failure
 		);
 	}
@@ -128,7 +140,7 @@ final readonly class BitbucketDiagnostics implements ProviderDiagnostics {
 		} catch ( ProviderDiagnosticBudgetExceeded ) {
 			return $this->budget_result( 'bb.repository.budget_exhausted' );
 		} catch ( RuntimeException $exception ) {
-			return $this->repository_failure( $exception );
+			return $this->repository_failure( $exception, $request->get_credential_id() );
 		} catch ( Throwable $failure ) {
 			return $this->unavailable_result( 'bb.repository.unavailable', 'Bitbucket repository access could not be completed.', $failure );
 		}
@@ -141,7 +153,7 @@ final readonly class BitbucketDiagnostics implements ProviderDiagnostics {
 		);
 	}
 
-	private function repository_failure( RuntimeException $exception ): ProviderDiagnosticResult {
+	private function repository_failure( RuntimeException $exception, ?string $credential_id = null ): ProviderDiagnosticResult {
 		$code = (int) $exception->getCode();
 
 		if ( 429 === $code || in_array( ProviderFailure::carried( $exception )?->reason, array( 'rate_limited', 'rate_limited_secondary' ), true ) ) {
@@ -154,22 +166,35 @@ final readonly class BitbucketDiagnostics implements ProviderDiagnostics {
 			);
 		}
 
+		$kind = null !== $credential_id ? $this->credentials->describe_credential_kind( $credential_id ) : null;
+
 		if ( 401 === $code ) {
+			$remediation = match ( $kind ) {
+				BitbucketCredentialPolicy::KIND_REPOSITORY_ACCESS_TOKEN => 'Check the workspace, repository slug, access token, and expiry.',
+				BitbucketCredentialPolicy::KIND_PROJECT_ACCESS_TOKEN    => 'Check the workspace, project key, access token, and expiry.',
+				BitbucketCredentialPolicy::KIND_WORKSPACE_ACCESS_TOKEN  => 'Check the workspace, access token, and expiry.',
+				default                                                 => 'Check the workspace, account email, API token, and expiry.',
+			};
+
 			return new ProviderDiagnosticResult(
 				ProviderDiagnosticResult::FAILED,
 				'bb.repository.credential_rejected',
 				'Bitbucket rejected the selected credential.',
-				'Check the workspace, account email, API token, and expiry.',
+				$remediation,
 				$exception
 			);
 		}
 
 		if ( 403 === $code ) {
+			$remediation = null !== $kind && BitbucketCredentialPolicy::is_access_token_kind( $kind )
+				? 'Check the access token permissions and repository scope.'
+				: 'Check the API token scope and workspace access.';
+
 			return new ProviderDiagnosticResult(
 				ProviderDiagnosticResult::FAILED,
 				'bb.repository.denied',
 				'Bitbucket denied access to the selected repository.',
-				'Check the API token scope and workspace access.',
+				$remediation,
 				$exception
 			);
 		}

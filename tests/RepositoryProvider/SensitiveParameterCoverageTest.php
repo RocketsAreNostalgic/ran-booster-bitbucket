@@ -8,6 +8,7 @@ use FilesystemIterator;
 use PHPUnit\Framework\TestCase;
 use RAN\Booster\Bitbucket\BitbucketApiClient;
 use RAN\Booster\Bitbucket\BitbucketApiException;
+use RAN\Booster\Bitbucket\BitbucketArchivePreparer;
 use RAN\Booster\Bitbucket\BitbucketCredential;
 use RAN\Booster\Bitbucket\BitbucketCredentialException;
 use RAN\Booster\Bitbucket\BitbucketCredentialPolicy;
@@ -44,6 +45,12 @@ final class SensitiveParameterCoverageTest extends TestCase {
 			'assert_allowed_url'             => array( 'url' ),
 			'has_allowed_query'              => array( 'query' ),
 		),
+		BitbucketArchivePreparer::class   => array(
+			'resolved_named_ref'         => array( 'credential' ),
+			'request_json'               => array( 'url', 'credential' ),
+			'assert_repository_identity' => array( 'credential' ),
+			'repository_fields'          => array( 'credential' ),
+		),
 		BitbucketCredential::class        => array(
 			'__construct'   => array( 'email', 'token' ),
 			'from_material' => array( 'email', 'token' ),
@@ -56,13 +63,17 @@ final class SensitiveParameterCoverageTest extends TestCase {
 			'validate_submitted_credential' => array( 'metadata', 'secret' ),
 		),
 		BitbucketReleases::class          => array(
-			'request_raw'           => array( 'url', 'credential' ),
-			'assert_collection_url' => array( 'url' ),
+			'validate_tag_record'        => array( 'credential' ),
+			'assert_repository_identity' => array( 'credential' ),
+			'request_raw'                => array( 'url', 'credential' ),
+			'assert_collection_url'      => array( 'url' ),
 		),
 		BitbucketRepositoryBrowser::class => array(
+			'browse_single_repository'   => array( 'credential' ),
 			'request'                    => array( 'url', 'credential' ),
 			'request_path_response'      => array( 'url', 'credential' ),
 			'assert_collection_page_url' => array( 'url' ),
+			'assert_commit_identity'     => array( 'credential' ),
 		),
 		BitbucketWebhookPolicy::class     => array(
 			'normalize_webhook' => array( 'secret' ),
@@ -150,11 +161,15 @@ final class SensitiveParameterCoverageTest extends TestCase {
 	public function test_exceptions_thrown_from_secret_carrying_methods_redact_trace_arguments(): void {
 		$email_canary  = 'trace-email-canary@example.test';
 		$token_canary  = 'trace-token-canary-0001';
+		$bearer_canary = 'ATCTT3' . str_repeat( '0a1b', 8 );
 		$secret_canary = 'trace-webhook-secret-canary';
 
 		$cases = array(
 			'BitbucketCredential::from_material'        => static function () use ( $email_canary, $token_canary ): void {
 				BitbucketCredential::from_material( 'invalid workspace', $email_canary, $token_canary );
+			},
+			'BitbucketCredential::from_material bearer' => static function () use ( $bearer_canary ): void {
+				BitbucketCredential::from_material( 'acme', null, $bearer_canary, 'repository-access-token', null, '../bad' );
 			},
 			'BitbucketCredentialPolicy::normalize_credential' => static function () use ( $email_canary, $token_canary ): void {
 				( new BitbucketCredentialPolicy() )->normalize_credential(
@@ -182,6 +197,19 @@ final class SensitiveParameterCoverageTest extends TestCase {
 					'ghp_' . $token_canary
 				);
 			},
+			'BitbucketCredentialPolicy::validate_submitted_credential bearer' => static function () use ( $bearer_canary ): void {
+				( new BitbucketCredentialPolicy() )->validate_submitted_credential(
+					array(
+						'label'         => 'Synthetic',
+						'kind'          => 'api-token',
+						'configuration' => array(
+							'workspace' => 'acme',
+							'email'     => 'deploy@example.test',
+						),
+					),
+					$bearer_canary
+				);
+			},
 			'BitbucketCredentialPolicy::credential_from_constants' => static function () use ( $email_canary, $token_canary ): void {
 				( new BitbucketCredentialPolicy() )->credential_from_constants(
 					array(
@@ -189,6 +217,18 @@ final class SensitiveParameterCoverageTest extends TestCase {
 							'workspace' => '',
 							'email'     => $email_canary,
 							'token'     => $token_canary,
+						),
+					)
+				);
+			},
+			'BitbucketCredentialPolicy::credential_from_constants bearer' => static function () use ( $bearer_canary ): void {
+				( new BitbucketCredentialPolicy() )->credential_from_constants(
+					array(
+						'RAN_BOOSTER_BB_TOKEN' => array(
+							'kind'      => 'project-access-token',
+							'workspace' => 'acme',
+							'project'   => 'bad-project!',
+							'token'     => $bearer_canary,
 						),
 					)
 				);
@@ -211,7 +251,7 @@ final class SensitiveParameterCoverageTest extends TestCase {
 			},
 		);
 
-		$canaries = array( $email_canary, $token_canary, $secret_canary );
+		$canaries = array( $email_canary, $token_canary, $bearer_canary, $secret_canary );
 
 		foreach ( $cases as $context => $trigger ) {
 			try {

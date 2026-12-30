@@ -148,6 +148,15 @@ final class BitbucketApiClientTest extends TestCase {
 		$urls = array_merge(
 			$urls,
 			array(
+				'https://api.bitbucket.org/2.0/repositories/workspace?q=name~%22foo%22',
+				'https://api.bitbucket.org/2.0/repositories/workspace?q=project.key%3D%22PROJ%22%20OR%201%3D1',
+				'https://api.bitbucket.org/2.0/repositories/workspace?q=project.key%3D%22PROJ%22&q=project.key%3D%22OTHER%22',
+				'https://api.bitbucket.org/2.0/repositories/workspace?q=project.key%3D%22bad-key%22',
+				'https://api.bitbucket.org/2.0/repositories/workspace?q=project.key%3D%22' . str_repeat( 'A', 65 ) . '%22',
+				'https://api.bitbucket.org/2.0/repositories/workspace?Q=project.key%3D%22PROJ%22',
+				'https://api.bitbucket.org/2.0/repositories/workspace?%71=project.key%3D%22PROJ%22',
+				'https://api.bitbucket.org/2.0/repositories/workspace/repo?q=project.key%3D%22PROJ%22',
+				'https://api.bitbucket.org/2.0/repositories/workspace/repo/downloads?q=project.key%3D%22PROJ%22',
 				'https://api.bitbucket.org/2.0/repositories/workspace?unexpected=1',
 				'https://api.bitbucket.org/2.0/repositories/workspace?PageLen=10',
 				'https://api.bitbucket.org/2.0/repositories/workspace?%66ields=uuid',
@@ -195,6 +204,7 @@ final class BitbucketApiClientTest extends TestCase {
 	public function test_allows_known_query_parameters_for_each_bitbucket_endpoint(): void {
 		$urls = array(
 			'https://api.bitbucket.org/2.0/repositories/workspace?pagelen=100&fields=values.uuid%2Cnext&after=opaque%3Acursor&page=2',
+			'https://api.bitbucket.org/2.0/repositories/workspace?pagelen=1&q=project.key%3D%22PROJ_1%22',
 			'https://api.bitbucket.org/2.0/repositories/workspace/repo?fields=uuid%2Cfull_name',
 			'https://api.bitbucket.org/2.0/repositories/workspace/repo/commit/0123456789abcdef0123456789abcdef01234567?fields=hash',
 			'https://api.bitbucket.org/2.0/repositories/workspace/repo/refs/branches/feature/test?fields=name',

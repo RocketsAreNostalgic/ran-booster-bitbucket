@@ -1194,6 +1194,108 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 		}
 	}
 
+	public function test_access_tokens_enforce_scope_in_browse_lookup_and_path_exists(): void {
+		$token   = 'ATCTT3' . str_repeat( '0a1b', 8 );
+		$secrets = $this->secrets(
+			array(
+				'repo'    => $this->access_token( 'repository-access-token', $token, 'repository', 'plugin' ),
+				'project' => $this->access_token( 'project-access-token', $token, 'project', 'PROJ' ),
+				'ws'      => $this->access_token( 'workspace-access-token', $token ),
+			)
+		);
+		$browser = $this->browser( $secrets );
+
+		// Repository access token accessible browse resolves single repo with Bearer; never enumerates workspace.
+		$this->queue( array( $this->response( 200, $this->json( $this->item( '{r}', 'acme/plugin', true ) ) ) ) );
+		$single = $browser->browse( RepositoryBrowseRequest::accessible( 'repo' ) );
+		self::assertSame( array( 'acme/plugin' ), array_column( $this->rows( $single->repositories ), 'locator' ) );
+		self::assertSame( 'https://api.bitbucket.org/2.0/repositories/acme/plugin?fields=uuid%2Cfull_name%2Cis_private%2Cmainbranch.name', $this->requests()[0]['url'] );
+		self::assertSame( 'Bearer ' . $token, $this->requests()[0]['arguments']['headers']['Authorization'] );
+
+		// Repository access token public_owner hides private repo and rejects cross-workspace before HTTP.
+		$this->queue( array( $this->response( 200, $this->json( $this->item( '{r}', 'acme/plugin', true ) ) ) ) );
+		self::assertSame( array(), $browser->browse( RepositoryBrowseRequest::public_owner( 'acme', 'repo' ) )->repositories );
+		$this->queue( array() );
+		try {
+			$browser->browse( RepositoryBrowseRequest::public_owner( 'other', 'ws' ) );
+			self::fail( 'Expected cross-workspace access token public browse to fail.' );
+		} catch ( RuntimeException $exception ) {
+			self::assertSame( 400, $exception->getCode() );
+			self::assertSame( array(), $this->requests() );
+		}
+
+		// Project access token browse filters with q=project.key="PROJ", drops wrong-project rows, and rejects hostile cursor.
+		$this->queue(
+			array(
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(
+								$this->item( '{ok}', 'acme/in-proj', true ) + array( 'project' => array( 'key' => 'PROJ' ) ),
+								$this->item( '{bad}', 'acme/other-proj', true ) + array( 'project' => array( 'key' => 'OTHER' ) ),
+							),
+							'next'   => 'https://api.bitbucket.org/2.0/repositories/acme?pagelen=100&after=next',
+						)
+					)
+				),
+			)
+		);
+		$proj_result = $browser->browse( RepositoryBrowseRequest::accessible( 'project' ) );
+		self::assertSame( array( 'acme/in-proj' ), array_column( $this->rows( $proj_result->repositories ), 'locator' ) );
+		self::assertTrue( $proj_result->is_partial() );
+		self::assertStringContainsString( 'q=project.key%3D%22PROJ%22', $this->requests()[0]['url'] );
+		self::assertCount( 1, $this->requests() );
+
+		// repository() enforces repository and project scope fail-closed (no anonymous fallback).
+		$this->queue( array() );
+		try {
+			$browser->repository( 'acme/other', 'repo', public_only: true );
+			self::fail( 'Expected repository-access-token mismatch to fail before HTTP.' );
+		} catch ( RuntimeException $exception ) {
+			self::assertSame( 400, $exception->getCode() );
+			self::assertSame( array(), $this->requests() );
+		}
+		$this->queue( array( $this->response( 200, $this->json( $this->item( '{p}', 'acme/plugin', true ) + array( 'project' => array( 'key' => 'OTHER' ) ) ) ) ) );
+		try {
+			$browser->repository( 'acme/plugin', 'project' );
+			self::fail( 'Expected project-access-token project mismatch to fail.' );
+		} catch ( RuntimeException $exception ) {
+			self::assertSame( 400, $exception->getCode() );
+		}
+
+		// path_exists() enforces repository scope before HTTP and project.key on response.
+		$this->queue( array() );
+		try {
+			$browser->path_exists( new RepositoryReference( 'acme/other', self::PATH_UUID, false, 'repo' ), self::PATH_COMMIT, 'packages/app' );
+			self::fail( 'Expected repository-access-token path_exists mismatch to fail before HTTP.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'permission_denied', $exception->failure->reason );
+			self::assertSame( array(), $this->requests() );
+		}
+		$this->queue( array( $this->response( 200, '{"type":"commit_directory","path":"packages/app","commit":{"hash":"' . self::PATH_COMMIT . '","repository":{"full_name":"acme/plugin","uuid":"' . self::PATH_UUID . '","project":{"key":"OTHER"}}}}' ) ) );
+		try {
+			$browser->path_exists( new RepositoryReference( 'acme/plugin', self::PATH_UUID, true, 'project' ), self::PATH_COMMIT, 'packages/app' );
+			self::fail( 'Expected project-access-token path_exists mismatch to fail.' );
+		} catch ( ProviderRequestFailed $exception ) {
+			self::assertSame( 'permission_denied', $exception->failure->reason );
+		}
+	}
+
+	/** @return array<string, mixed> */
+	private function access_token( string $kind, string $token, ?string $scope_key = null, ?string $scope_value = null ): array {
+		$configuration = array( 'workspace' => 'acme' );
+		if ( null !== $scope_key && null !== $scope_value ) {
+			$configuration[ $scope_key ] = $scope_value;
+		}
+		return array(
+			'provider'      => 'bb',
+			'kind'          => $kind,
+			'configuration' => $configuration,
+			'secret'        => $token,
+		);
+	}
+
 	private function browser( ?BitbucketRepositoryBrowserSecretsStub $secrets = null ): BitbucketRepositoryBrowser {
 		return new BitbucketRepositoryBrowser(
 			new BitbucketCredentialLoader( new BitbucketProviderCredentialStore( $secrets ?? $this->secrets() ) ),

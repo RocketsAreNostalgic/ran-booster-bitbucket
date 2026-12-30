@@ -29,6 +29,7 @@ final readonly class BitbucketRepositoryBrowser {
 	private const API_BASE            = 'https://api.bitbucket.org/2.0/repositories/';
 	private const PER_PAGE            = 100;
 	private const LIST_FIELDS         = 'values.uuid,values.full_name,values.is_private,values.mainbranch.name,next';
+	private const PROJECT_LIST_FIELDS = 'values.uuid,values.full_name,values.is_private,values.mainbranch.name,values.project.key,next';
 	private const LOOKUP_FIELDS       = 'uuid,full_name,is_private,mainbranch.name';
 	private const PATH_META_FIELDS    = 'type,path,commit.hash,commit.repository.uuid,commit.repository.full_name';
 	private const COMMIT_PROBE_FIELDS = 'hash,repository.uuid,repository.full_name';
@@ -54,6 +55,12 @@ final readonly class BitbucketRepositoryBrowser {
 
 			if ( null !== $request->get_credential_id() ) {
 				$credential = $this->load_credential( $request->get_credential_id() );
+				if ( $credential->is_access_token() && 0 !== strcasecmp( $workspace, $credential->get_workspace() ) ) {
+					throw new RuntimeException( 'The selected Bitbucket credential belongs to another workspace.', 400 );
+				}
+				if ( null !== $credential->get_repository() ) {
+					return $this->browse_single_repository( $credential, null, true, $request );
+				}
 			}
 
 			return $this->list_repositories(
@@ -67,6 +74,10 @@ final readonly class BitbucketRepositoryBrowser {
 
 		$credential_id = (string) $request->get_credential_id();
 		$credential    = $this->load_credential( $credential_id );
+
+		if ( null !== $credential->get_repository() ) {
+			return $this->browse_single_repository( $credential, $credential_id, false, $request );
+		}
 
 		return $this->list_repositories(
 			$credential->get_workspace(),
@@ -98,30 +109,34 @@ final readonly class BitbucketRepositoryBrowser {
 		if ( null !== $credential_id ) {
 			$credential = $this->load_credential( $credential_id );
 
-			if ( ! $public_only && 0 !== strcasecmp( $workspace, $credential->get_workspace() ) ) {
-				throw new RuntimeException( 'The selected Bitbucket credential belongs to another workspace.', 400 );
+			if ( ( ! $public_only || $credential->is_access_token() ) && ! $credential->allows_repository( $workspace, $repository_slug ) ) {
+				$message = 0 !== strcasecmp( $workspace, $credential->get_workspace() )
+					? 'The selected Bitbucket credential belongs to another workspace.'
+					: 'The selected Bitbucket credential belongs to another repository.';
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Fixed administrator-safe scope error message.
+				throw new RuntimeException( $message, 400 );
 			}
 
 			$resolved_credential_id = trim( $credential_id );
 		}
 
-		$url = self::API_BASE
-			. rawurlencode( $workspace )
-			. '/'
-			. rawurlencode( $repository_slug )
-			. '?'
-			. http_build_query( array( 'fields' => self::LOOKUP_FIELDS ), '', '&', PHP_QUERY_RFC3986 );
+		$fields = null !== $credential?->get_project() ? self::LOOKUP_FIELDS . ',project.key' : self::LOOKUP_FIELDS;
+		$url    = self::API_BASE . rawurlencode( $workspace ) . '/' . rawurlencode( $repository_slug ) . '?' . http_build_query( array( 'fields' => $fields ), '', '&', PHP_QUERY_RFC3986 );
 
-		$response = $this->request(
-			$url,
-			$credential,
-			'repository_not_found_or_no_access',
-			$timeout,
-			$response_size
-		);
+		$response = $this->request( $url, $credential, 'repository_not_found_or_no_access', $timeout, $response_size );
 		$item     = json_decode( $response->get_body(), true, 512, JSON_BIGINT_AS_STRING );
 
-		$repository = $this->descriptor_from_item( $item, $resolved_credential_id, $workspace, true, $coordinates->get_full_name() );
+		if ( null !== $credential?->get_project() ) {
+			$project_key = is_array( $item ) && is_array( $item['project'] ?? null ) ? ( $item['project']['key'] ?? null ) : null;
+			if ( ! is_string( $project_key ) || '' === trim( $project_key ) ) {
+				throw new RuntimeException( 'Bitbucket returned an invalid repository response.', 502 );
+			}
+			if ( ! $credential->allows_project( $project_key ) ) {
+				throw new RuntimeException( 'The selected Bitbucket credential belongs to another project.', 400 );
+			}
+		}
+
+		$repository = $this->descriptor_from_item( $item, $resolved_credential_id, $workspace, true, $coordinates->get_full_name(), $credential?->get_project() );
 
 		if ( null === $repository || ! $coordinates->matches_full_name( $repository->locator ) ) {
 			throw new RuntimeException( 'Bitbucket returned an invalid repository response.', 502 );
@@ -147,15 +162,18 @@ final readonly class BitbucketRepositoryBrowser {
 			throw new RuntimeException( 'The Bitbucket repository path check is invalid.', 400 );
 		}
 
-		$commit     = strtolower( $ref );
-		$credential = $this->path_credential( $repository, $coordinates->get_workspace() );
-		$repo_base  = self::API_BASE . rawurlencode( $coordinates->get_workspace() ) . '/' . rawurlencode( $coordinates->get_repository_slug() );
-		$meta_url   = $repo_base . '/src/' . $commit . '/' . implode( '/', array_map( 'rawurlencode', explode( '/', $normalized_path ) ) )
-			. '?format=meta&fields=' . rawurlencode( self::PATH_META_FIELDS );
-		$response   = $this->request_path_response( $meta_url, $credential );
+		$commit          = strtolower( $ref );
+		$credential      = $this->path_credential( $repository, $coordinates->get_workspace(), $coordinates->get_repository_slug() );
+		$include_project = null !== $credential?->get_project();
+		$meta_fields     = $include_project ? self::PATH_META_FIELDS . ',commit.repository.project.key' : self::PATH_META_FIELDS;
+		$probe_fields    = $include_project ? self::COMMIT_PROBE_FIELDS . ',repository.project.key' : self::COMMIT_PROBE_FIELDS;
+		$repo_base       = self::API_BASE . rawurlencode( $coordinates->get_workspace() ) . '/' . rawurlencode( $coordinates->get_repository_slug() );
+		$meta_url        = $repo_base . '/src/' . $commit . '/' . implode( '/', array_map( 'rawurlencode', explode( '/', $normalized_path ) ) )
+			. '?format=meta&fields=' . rawurlencode( $meta_fields );
+		$response        = $this->request_path_response( $meta_url, $credential );
 		if ( 404 === $response->get_status() ) {
-			$probe = $this->decode_path_json( $this->request_path_response( $repo_base . '/commit/' . $commit . '?fields=' . rawurlencode( self::COMMIT_PROBE_FIELDS ), $credential ) );
-			$this->assert_commit_identity( $probe, $commit, $coordinates->get_full_name(), $repository->provider_repository_id );
+			$probe = $this->decode_path_json( $this->request_path_response( $repo_base . '/commit/' . $commit . '?fields=' . rawurlencode( $probe_fields ), $credential ) );
+			$this->assert_commit_identity( $probe, $commit, $coordinates->get_full_name(), $repository->provider_repository_id, $credential );
 			return false;
 		}
 
@@ -164,9 +182,38 @@ final readonly class BitbucketRepositoryBrowser {
 		if ( ( 'commit_directory' !== $type && 'commit_file' !== $type ) || ! is_string( $data['path'] ?? null ) || ! hash_equals( $normalized_path, $data['path'] ) ) {
 			throw new ProviderRequestFailed( new ProviderFailure( 'response_invalid' ) );
 		}
-		$this->assert_commit_identity( $data['commit'] ?? null, $commit, $coordinates->get_full_name(), $repository->provider_repository_id );
+		$this->assert_commit_identity( $data['commit'] ?? null, $commit, $coordinates->get_full_name(), $repository->provider_repository_id, $credential );
 
 		return 'commit_directory' === $type;
+	}
+
+	private function browse_single_repository(
+		#[SensitiveParameter] BitbucketCredential $credential,
+		?string $credential_id,
+		bool $public_only,
+		RepositoryBrowseRequest $browse_request
+	): RepositoryBrowseResult {
+		$this->assert_operation_allowed();
+		$workspace       = $credential->get_workspace();
+		$repository_slug = (string) $credential->get_repository();
+		$url             = self::API_BASE . rawurlencode( $workspace ) . '/' . rawurlencode( $repository_slug ) . '?' . http_build_query( array( 'fields' => self::LOOKUP_FIELDS ), '', '&', PHP_QUERY_RFC3986 );
+		$response        = $this->request( $url, $credential, 'repository_not_found_or_no_access', $browse_request->claim_remote_call(), $browse_request->get_response_size_limit(), 504, 422 );
+		$browse_request->accept_response_body( $response->get_body() );
+
+		$item = json_decode( $response->get_body(), true, 512, JSON_BIGINT_AS_STRING );
+		if ( ! is_array( $item ) || array_is_list( $item ) ) {
+			throw new RuntimeException( 'Bitbucket returned an invalid repository list.', 422 );
+		}
+		if ( $public_only && $this->is_private_item_in_workspace( $item, $workspace ) ) {
+			return new RepositoryBrowseResult( array() );
+		}
+
+		$repository = $this->descriptor_from_item( $item, $credential_id, $workspace, false, $workspace . '/' . $repository_slug );
+		if ( null === $repository ) {
+			return new RepositoryBrowseResult( array(), RepositoryBrowseResult::PROVIDER );
+		}
+
+		return new RepositoryBrowseResult( $public_only && $repository->private ? array() : array( $repository ) );
 	}
 
 	private function list_repositories(
@@ -178,21 +225,18 @@ final readonly class BitbucketRepositoryBrowser {
 	): RepositoryBrowseResult {
 		$encoded_workspace = rawurlencode( $workspace );
 		$collection_path   = '/2.0/repositories/' . $encoded_workspace;
-		$first_url         = self::API_BASE
-			. $encoded_workspace
-			. '?'
-			. http_build_query(
-				array(
-					'pagelen' => self::PER_PAGE,
-					'fields'  => self::LIST_FIELDS,
-				),
-				'',
-				'&',
-				PHP_QUERY_RFC3986
-			);
-		$seen_urls         = array();
-		$seen_ids          = array();
-		$seen_names        = array();
+		$expected_project  = $credential?->get_project();
+		$query             = array(
+			'pagelen' => self::PER_PAGE,
+			'fields'  => null !== $expected_project ? self::PROJECT_LIST_FIELDS : self::LIST_FIELDS,
+		);
+		if ( null !== $expected_project ) {
+			$query['q'] = 'project.key="' . $expected_project . '"';
+		}
+		$first_url  = self::API_BASE . $encoded_workspace . '?' . http_build_query( $query, '', '&', PHP_QUERY_RFC3986 );
+		$seen_urls  = array();
+		$seen_ids   = array();
+		$seen_names = array();
 
 		return $this->paginator->browse(
 			$browse_request,
@@ -204,6 +248,7 @@ final readonly class BitbucketRepositoryBrowser {
 				$first_url,
 				$collection_path,
 				$workspace,
+				$expected_project,
 				$credential,
 				$credential_id,
 				$public_only,
@@ -218,7 +263,7 @@ final readonly class BitbucketRepositoryBrowser {
 				}
 
 				if ( 1 < $page ) {
-					$this->assert_collection_page_url( $url, $collection_path );
+					$this->assert_collection_page_url( $url, $collection_path, $expected_project );
 				}
 
 				$seen_urls[ $url ] = true;
@@ -250,7 +295,7 @@ final readonly class BitbucketRepositoryBrowser {
 						continue;
 					}
 
-					$repository = $this->descriptor_from_item( $item, $credential_id, $workspace );
+					$repository = $this->descriptor_from_item( $item, $credential_id, $workspace, false, null, $expected_project );
 					if ( null === $repository ) {
 						$had_invalid_items = true;
 						continue;
@@ -346,12 +391,22 @@ final readonly class BitbucketRepositoryBrowser {
 		return $response;
 	}
 
-	private function assert_collection_page_url( #[SensitiveParameter] string $url, string $collection_path ): void {
+	private function assert_collection_page_url( #[SensitiveParameter] string $url, string $collection_path, ?string $expected_project = null ): void {
 		$parts = wp_parse_url( $url );
-
 		if ( ! is_array( $parts ) || ( $parts['path'] ?? null ) !== $collection_path ) {
 			throw new RuntimeException( 'Bitbucket returned an invalid repository pagination response.', 422 );
 		}
+		if ( null === $expected_project ) {
+			return;
+		}
+		$expected = 'project.key="' . $expected_project . '"';
+		foreach ( explode( '&', is_string( $parts['query'] ?? null ) ? $parts['query'] : '' ) as $field ) {
+			$pair = explode( '=', $field, 2 );
+			if ( 'q' === $pair[0] && isset( $pair[1] ) && 0 === strcasecmp( $expected, rawurldecode( $pair[1] ) ) ) {
+				return;
+			}
+		}
+		throw new RuntimeException( 'Bitbucket returned an invalid repository pagination response.', 422 );
 	}
 
 	private function is_private_item_in_workspace( mixed $item, string $expected_workspace ): bool {
@@ -378,7 +433,8 @@ final readonly class BitbucketRepositoryBrowser {
 		?string $credential_id,
 		string $expected_workspace,
 		bool $require_default_branch = false,
-		?string $expected_full_name = null
+		?string $expected_full_name = null,
+		?string $expected_project = null
 	): ?RepositoryDescriptor {
 		if ( ! is_array( $item )
 			|| ! is_string( $item['uuid'] ?? null )
@@ -404,6 +460,13 @@ final readonly class BitbucketRepositoryBrowser {
 
 		if ( null !== $expected_full_name && 0 !== strcasecmp( $expected_full_name, $full_name ) ) {
 			return null;
+		}
+
+		if ( null !== $expected_project ) {
+			$project_key = is_array( $item['project'] ?? null ) ? ( $item['project']['key'] ?? null ) : null;
+			if ( ! is_string( $project_key ) || '' === trim( $project_key ) || 0 !== strcasecmp( $expected_project, trim( $project_key ) ) ) {
+				return null;
+			}
 		}
 
 		if ( ! is_array( $item['mainbranch'] ?? null )
@@ -435,7 +498,7 @@ final readonly class BitbucketRepositoryBrowser {
 	private function validate_workspace( string $workspace ): string {
 		$workspace = trim( $workspace );
 
-		if ( 1 !== preg_match( '/\A[A-Za-z0-9](?:[A-Za-z0-9_-]{0,62}[A-Za-z0-9])?\z/D', $workspace ) ) {
+		if ( ! BitbucketRepositoryCoordinates::is_workspace( $workspace ) ) {
 			throw new RuntimeException( 'Enter a valid Bitbucket workspace.', 400 );
 		}
 
@@ -456,7 +519,7 @@ final readonly class BitbucketRepositoryBrowser {
 		}
 	}
 
-	private function path_credential( RepositoryReference $repository, string $workspace ): ?BitbucketCredential {
+	private function path_credential( RepositoryReference $repository, string $workspace, string $repository_slug ): ?BitbucketCredential {
 		if ( null === $repository->credential_id ) {
 			if ( $repository->private ) {
 				throw new ProviderRequestFailed( new ProviderFailure( 'credential_missing' ) );
@@ -468,7 +531,7 @@ final readonly class BitbucketRepositoryBrowser {
 		} catch ( BitbucketCredentialException $exception ) {
 			throw new ProviderRequestFailed( new ProviderFailure( $exception->is_store_unavailable() ? 'credential_store_unavailable' : 'credential_missing' ) );
 		}
-		if ( $repository->private && 0 !== strcasecmp( $workspace, $credential->get_workspace() ) ) {
+		if ( ( $repository->private || $credential->is_access_token() ) && ! $credential->allows_repository( $workspace, $repository_slug ) ) {
 			throw new ProviderRequestFailed( new ProviderFailure( 'permission_denied' ) );
 		}
 		return $credential;
@@ -503,7 +566,13 @@ final readonly class BitbucketRepositoryBrowser {
 		return $decoded;
 	}
 
-	private function assert_commit_identity( mixed $commit_record, string $commit, string $expected_full_name, ?string $expected_repository_id ): void {
+	private function assert_commit_identity(
+		mixed $commit_record,
+		string $commit,
+		string $expected_full_name,
+		?string $expected_repository_id,
+		#[SensitiveParameter] ?BitbucketCredential $credential = null
+	): void {
 		$returned_hash = is_array( $commit_record ) ? ( $commit_record['hash'] ?? null ) : null;
 		$repository    = is_array( $commit_record ) && is_array( $commit_record['repository'] ?? null ) ? $commit_record['repository'] : null;
 		$returned_name = is_array( $repository ) ? ( $repository['full_name'] ?? null ) : null;
@@ -516,6 +585,15 @@ final readonly class BitbucketRepositoryBrowser {
 		}
 		if ( null !== $expected_repository_id && ! hash_equals( $expected_repository_id, $returned_uuid ) ) {
 			throw new ProviderRequestFailed( new ProviderFailure( 'repository_identity_changed' ) );
+		}
+		if ( null !== $credential?->get_project() ) {
+			$returned_project = is_array( $repository['project'] ?? null ) ? ( $repository['project']['key'] ?? null ) : null;
+			if ( ! is_string( $returned_project ) || '' === trim( $returned_project ) ) {
+				throw new ProviderRequestFailed( new ProviderFailure( 'response_invalid' ) );
+			}
+			if ( ! $credential->allows_project( $returned_project ) ) {
+				throw new ProviderRequestFailed( new ProviderFailure( 'permission_denied' ) );
+			}
 		}
 	}
 }

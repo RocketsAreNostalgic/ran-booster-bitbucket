@@ -85,8 +85,15 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 		$coordinates = $this->parse_coordinates( $repository->locator );
 		$workspace   = $coordinates->get_workspace();
 		$repo_slug   = $coordinates->get_repository_slug();
-		$credential  = $this->resolve_credential( $repository, $workspace );
+		$credential  = $this->resolve_credential( $repository, $workspace, $repo_slug );
 		$rate_limit  = self::empty_rate_limit();
+
+		if ( null !== $credential?->get_project() ) {
+			$expected_repo_id = is_string( $repository->provider_repository_id ) && '' !== trim( $repository->provider_repository_id )
+				? trim( $repository->provider_repository_id )
+				: null;
+			$this->probe_repository_identity( $workspace, $repo_slug, $coordinates->get_full_name(), $expected_repo_id, $credential, $rate_limit );
+		}
 
 		$downloads_result = $this->fetch_downloads( $workspace, $repo_slug, $credential, $rate_limit );
 		$downloads        = $downloads_result['downloads'];
@@ -181,17 +188,20 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 		$workspace  = $coordinates->get_workspace();
 		$repo_slug  = $coordinates->get_repository_slug();
 		$full_name  = $coordinates->get_full_name();
-		$credential = $this->resolve_credential( $repository, $workspace );
+		$credential = $this->resolve_credential( $repository, $workspace, $repo_slug );
 		$rate_limit = self::empty_rate_limit();
 
-		$tag_url = self::API_BASE
+		$tag_fields = null !== $credential?->get_project()
+			? self::TAG_FIELDS . ',target.repository.project.key'
+			: self::TAG_FIELDS;
+		$tag_url    = self::API_BASE
 			. rawurlencode( $workspace )
 			. '/'
 			. rawurlencode( $repo_slug )
 			. '/refs/tags/'
 			. implode( '/', array_map( 'rawurlencode', explode( '/', $tag ) ) )
 			. '?'
-			. http_build_query( array( 'fields' => self::TAG_FIELDS ), '', '&', PHP_QUERY_RFC3986 );
+			. http_build_query( array( 'fields' => $tag_fields ), '', '&', PHP_QUERY_RFC3986 );
 
 		$tag_response = $this->request_raw( $tag_url, $credential, $rate_limit );
 		if ( 404 === $tag_response->get_status() ) {
@@ -199,7 +209,7 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 			throw new ProviderRequestFailed( new ProviderFailure( 'ref_not_found', 404 ) );
 		}
 
-		$commit_sha       = $this->validate_tag_record( $this->decode_success_json( $tag_response ), $tag, $full_name, $expected_repo_id );
+		$commit_sha       = $this->validate_tag_record( $this->decode_success_json( $tag_response ), $tag, $full_name, $expected_repo_id, $credential );
 		$downloads_result = $this->fetch_downloads( $workspace, $repo_slug, $credential, $rate_limit );
 		$downloads        = $downloads_result['downloads'];
 		$matched          = $this->matching_downloads( $repo_slug, $tag, $version, $downloads );
@@ -239,10 +249,10 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 			'max_redirects'    => 1,
 		);
 		if ( null !== $credential ) {
-			$download['authorize'] = function ( #[SensitiveParameter] string $url ) use ( $repository, $workspace ): ?array {
+			$download['authorize'] = function ( #[SensitiveParameter] string $url ) use ( $repository, $workspace, $repo_slug ): ?array {
 				unset( $url );
 				$this->assert_operation_allowed();
-				$fresh = $this->resolve_credential( $repository, $workspace );
+				$fresh = $this->resolve_credential( $repository, $workspace, $repo_slug );
 				if ( null === $fresh ) {
 					return null;
 				}
@@ -450,7 +460,8 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 		array $tag_data,
 		string $expected_tag,
 		string $expected_full_name,
-		string $expected_repo_id
+		string $expected_repo_id,
+		#[SensitiveParameter] ?BitbucketCredential $credential = null
 	): string {
 		$hash = is_array( $tag_data['target'] ?? null ) ? ( $tag_data['target']['hash'] ?? null ) : null;
 		$repo = is_array( $tag_data['target'] ?? null ) && is_array( $tag_data['target']['repository'] ?? null )
@@ -465,7 +476,7 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 			throw RepositoryReleaseRejected::for_reason( 'release_invalid' );
 		}
 
-		$this->assert_repository_identity( $repo, $expected_full_name, $expected_repo_id );
+		$this->assert_repository_identity( $repo, $expected_full_name, $expected_repo_id, $credential );
 
 		return strtolower( $hash );
 	}
@@ -475,39 +486,52 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 		string $workspace,
 		string $repo_slug,
 		string $expected_full_name,
-		string $expected_repo_id,
+		?string $expected_repo_id,
 		#[SensitiveParameter] ?BitbucketCredential $credential,
 		array &$rate_limit
 	): void {
+		$fields   = null !== $credential?->get_project()
+			? self::REPOSITORY_PROBE_FIELDS . ',project.key'
+			: self::REPOSITORY_PROBE_FIELDS;
 		$url      = self::API_BASE
 			. rawurlencode( $workspace )
 			. '/'
 			. rawurlencode( $repo_slug )
 			. '?'
-			. http_build_query( array( 'fields' => self::REPOSITORY_PROBE_FIELDS ), '', '&', PHP_QUERY_RFC3986 );
+			. http_build_query( array( 'fields' => $fields ), '', '&', PHP_QUERY_RFC3986 );
 		$response = $this->request_raw( $url, $credential, $rate_limit );
 
-		$this->assert_repository_identity( $this->decode_success_json( $response ), $expected_full_name, $expected_repo_id );
+		$this->assert_repository_identity( $this->decode_success_json( $response ), $expected_full_name, $expected_repo_id, $credential );
 	}
 
 	private function assert_repository_identity(
 		mixed $repository,
 		string $expected_full_name,
-		string $expected_repo_id
+		?string $expected_repo_id,
+		#[SensitiveParameter] ?BitbucketCredential $credential = null
 	): void {
 		$returned_full_name = is_array( $repository ) ? ( $repository['full_name'] ?? null ) : null;
 		$returned_uuid      = is_array( $repository ) ? ( $repository['uuid'] ?? null ) : null;
 
 		if ( ! is_string( $returned_full_name )
 			|| 0 !== strcasecmp( $expected_full_name, $returned_full_name )
-			|| ! is_string( $returned_uuid )
-			|| '' === trim( $returned_uuid )
+			|| ( null !== $expected_repo_id && ( ! is_string( $returned_uuid ) || '' === trim( $returned_uuid ) ) )
 		) {
 			throw new ProviderRequestFailed( new ProviderFailure( 'response_invalid' ) );
 		}
 
-		if ( ! hash_equals( $expected_repo_id, $returned_uuid ) ) {
+		if ( null !== $expected_repo_id && ! hash_equals( $expected_repo_id, $returned_uuid ) ) {
 			throw new ProviderRequestFailed( new ProviderFailure( 'repository_identity_changed' ) );
+		}
+
+		if ( null !== $credential?->get_project() ) {
+			$returned_project = is_array( $repository['project'] ?? null ) ? ( $repository['project']['key'] ?? null ) : null;
+			if ( ! is_string( $returned_project ) || '' === trim( $returned_project ) ) {
+				throw new ProviderRequestFailed( new ProviderFailure( 'response_invalid' ) );
+			}
+			if ( ! $credential->allows_project( $returned_project ) ) {
+				throw new ProviderRequestFailed( new ProviderFailure( 'permission_denied' ) );
+			}
 		}
 	}
 
@@ -591,7 +615,7 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 		return $decoded;
 	}
 
-	private function resolve_credential( RepositoryReference $repository, string $workspace ): ?BitbucketCredential {
+	private function resolve_credential( RepositoryReference $repository, string $workspace, string $repo_slug ): ?BitbucketCredential {
 		$credential_id = $repository->credential_id;
 		if ( null === $credential_id ) {
 			if ( ! $repository->private ) {
@@ -608,7 +632,7 @@ final readonly class BitbucketReleases implements RepositoryReleaseSupport {
 			throw new ProviderRequestFailed( new ProviderFailure( $reason ) );
 		}
 
-		if ( $repository->private && 0 !== strcasecmp( $workspace, $credential->get_workspace() ) ) {
+		if ( ( $repository->private || $credential->is_access_token() ) && ! $credential->allows_repository( $workspace, $repo_slug ) ) {
 			throw new ProviderRequestFailed( new ProviderFailure( 'permission_denied' ) );
 		}
 

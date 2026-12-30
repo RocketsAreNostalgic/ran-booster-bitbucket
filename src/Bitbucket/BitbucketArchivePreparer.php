@@ -30,6 +30,8 @@ final readonly class BitbucketArchivePreparer {
 	private const TAG_FIELDS              = 'name,target.hash,target.repository.uuid,target.repository.full_name';
 	private const COMMIT_FIELDS           = 'hash,repository.uuid,repository.full_name';
 	private const REPOSITORY_PROBE_FIELDS = 'uuid,full_name';
+	private const PRIVATE_ARCHIVE_CODE    = 'bb_private_branch_archive_unsupported';
+	private const PRIVATE_ARCHIVE_MESSAGE = 'Bitbucket Cloud access tokens cannot download private branch ZIP archives. Use an Atlassian API token for private branch tracking, or switch this package to Published Releases.';
 
 	/** @var (Closure(): bool)|null */
 	private ?Closure $operation_allowed;
@@ -56,7 +58,7 @@ final readonly class BitbucketArchivePreparer {
 		$workspace       = $coordinates->get_workspace();
 		$repository_slug = $coordinates->get_repository_slug();
 		$full_name       = $coordinates->get_full_name();
-		$credential      = $this->archive_credential( $repository, $workspace );
+		$credential      = $this->archive_credential( $repository, $workspace, $repository_slug );
 		$selected_commit = $request->selected_commit;
 
 		if ( null !== $selected_commit ) {
@@ -104,7 +106,7 @@ final readonly class BitbucketArchivePreparer {
 		if ( null !== $selected_commit ) {
 			$head_verifier = function () use ( $workspace, $repository_slug, $full_name, $repository, $commit ): void {
 				$this->assert_operation_allowed();
-				$verification_credential = $this->archive_credential( $repository, $workspace );
+				$verification_credential = $this->archive_credential( $repository, $workspace, $repository_slug );
 				$verified                = $this->verify_commit(
 					$workspace,
 					$repository_slug,
@@ -122,7 +124,7 @@ final readonly class BitbucketArchivePreparer {
 		} elseif ( null !== $expected_branch ) {
 			$head_verifier = function () use ( $workspace, $repository_slug, $full_name, $repository, $expected_branch, $commit ): void {
 				$this->assert_operation_allowed();
-				$verification_credential = $this->archive_credential( $repository, $workspace );
+				$verification_credential = $this->archive_credential( $repository, $workspace, $repository_slug );
 
 				$head = $this->resolve_branch(
 					$workspace,
@@ -139,7 +141,8 @@ final readonly class BitbucketArchivePreparer {
 			};
 		}
 
-		$authorizer = null === $credential
+		// Public repositories download unauthenticated when an access token is attached; private access-token archives already failed closed above.
+		$authorizer = null === $credential || $credential->is_access_token()
 			? null
 			: $credential->authorize( ... );
 
@@ -160,7 +163,7 @@ final readonly class BitbucketArchivePreparer {
 		}
 	}
 
-	private function archive_credential( RepositoryReference $repository, string $workspace ): ?BitbucketCredential {
+	private function archive_credential( RepositoryReference $repository, string $workspace, string $repository_slug ): ?BitbucketCredential {
 		$credential_id = $repository->credential_id;
 		if ( null === $credential_id ) {
 			if ( ! $repository->private ) {
@@ -180,8 +183,15 @@ final readonly class BitbucketArchivePreparer {
 			throw new RuntimeException( 'The selected Bitbucket credential is unavailable or invalid.', 400 );
 		}
 
-		if ( $repository->private && 0 !== strcasecmp( $workspace, $credential->get_workspace() ) ) {
-			throw new RuntimeException( 'The selected Bitbucket credential belongs to another workspace.', 400 );
+		if ( ( $repository->private || $credential->is_access_token() ) && ! $credential->allows_repository( $workspace, $repository_slug ) ) {
+			$message = 0 !== strcasecmp( $workspace, $credential->get_workspace() )
+				? 'The selected Bitbucket credential belongs to another workspace.'
+				: 'The selected Bitbucket credential belongs to another repository.';
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Fixed administrator-safe scope error message.
+			throw new RuntimeException( $message, 400 );
+		}
+		if ( $repository->private && $credential->is_access_token() ) {
+			self::throw_private_access_token_archive_unsupported();
 		}
 
 		return $credential;
@@ -286,11 +296,11 @@ final readonly class BitbucketArchivePreparer {
 			. '/refs/tags/'
 			. implode( '/', array_map( 'rawurlencode', explode( '/', $tag ) ) )
 			. '?'
-			. http_build_query( array( 'fields' => self::TAG_FIELDS ), '', '&', PHP_QUERY_RFC3986 );
+			. http_build_query( array( 'fields' => self::repository_fields( self::TAG_FIELDS, 'target.repository', $credential ) ), '', '&', PHP_QUERY_RFC3986 );
 
 		$data = $this->request_json( $url, $credential, 'tag' );
 
-		return $this->resolved_named_ref( $data, $tag, $full_name, $provider_repository_id, 'tag' );
+		return $this->resolved_named_ref( $data, $tag, $full_name, $provider_repository_id, 'tag', $credential );
 	}
 
 	private function resolve_branch(
@@ -310,7 +320,7 @@ final readonly class BitbucketArchivePreparer {
 			. '/refs/branches/'
 			. implode( '/', array_map( 'rawurlencode', explode( '/', $branch ) ) )
 			. '?'
-			. http_build_query( array( 'fields' => self::BRANCH_FIELDS ), '', '&', PHP_QUERY_RFC3986 );
+			. http_build_query( array( 'fields' => self::repository_fields( self::BRANCH_FIELDS, 'target.repository', $credential ) ), '', '&', PHP_QUERY_RFC3986 );
 
 		try {
 			$data = $this->request_json( $url, $credential, 'branch' );
@@ -328,7 +338,7 @@ final readonly class BitbucketArchivePreparer {
 			throw $exception;
 		}
 
-		return $this->resolved_named_ref( $data, $branch, $full_name, $provider_repository_id, 'branch' );
+		return $this->resolved_named_ref( $data, $branch, $full_name, $provider_repository_id, 'branch', $credential );
 	}
 
 	/** @param array<string, mixed> $data */
@@ -337,7 +347,8 @@ final readonly class BitbucketArchivePreparer {
 		string $name,
 		string $full_name,
 		?string $provider_repository_id,
-		string $kind
+		string $kind,
+		#[SensitiveParameter] ?BitbucketCredential $credential = null
 	): string {
 		$hash                = is_array( $data['target'] ?? null )
 			? $data['target']['hash'] ?? null
@@ -359,7 +370,8 @@ final readonly class BitbucketArchivePreparer {
 			$returned_repository,
 			$full_name,
 			$provider_repository_id,
-			$kind
+			$kind,
+			$credential
 		);
 
 		return strtolower( $hash );
@@ -381,7 +393,7 @@ final readonly class BitbucketArchivePreparer {
 			. '/commit/'
 			. $commit
 			. '?'
-			. http_build_query( array( 'fields' => self::COMMIT_FIELDS ), '', '&', PHP_QUERY_RFC3986 );
+			. http_build_query( array( 'fields' => self::repository_fields( self::COMMIT_FIELDS, 'repository', $credential ) ), '', '&', PHP_QUERY_RFC3986 );
 
 		try {
 			$data = $this->request_json( $url, $credential, 'commit' );
@@ -407,7 +419,8 @@ final readonly class BitbucketArchivePreparer {
 			$data['repository'] ?? null,
 			$full_name,
 			$provider_repository_id,
-			'commit'
+			'commit',
+			$credential
 		);
 
 		return $commit;
@@ -415,7 +428,7 @@ final readonly class BitbucketArchivePreparer {
 
 	/** @return array<string, mixed> */
 	private function request_json(
-		string $url,
+		#[SensitiveParameter] string $url,
 		#[SensitiveParameter] ?BitbucketCredential $credential,
 		string $kind
 	): array {
@@ -463,10 +476,10 @@ final readonly class BitbucketArchivePreparer {
 			. '/'
 			. rawurlencode( $repository_slug )
 			. '?'
-			. http_build_query( array( 'fields' => self::REPOSITORY_PROBE_FIELDS ), '', '&', PHP_QUERY_RFC3986 );
+			. http_build_query( array( 'fields' => self::repository_fields( self::REPOSITORY_PROBE_FIELDS, '', $credential ) ), '', '&', PHP_QUERY_RFC3986 );
 
 		$data = $this->request_json( $url, $credential, 'repository' );
-		$this->assert_repository_identity( $data, $full_name, $provider_repository_id, 'repository' );
+		$this->assert_repository_identity( $data, $full_name, $provider_repository_id, 'repository', $credential );
 
 		throw new ProviderRequestFailed( new ProviderFailure( 'ref_not_found', 404 ) );
 	}
@@ -475,7 +488,8 @@ final readonly class BitbucketArchivePreparer {
 		mixed $repository,
 		string $full_name,
 		?string $provider_repository_id,
-		string $kind
+		string $kind,
+		#[SensitiveParameter] ?BitbucketCredential $credential = null
 	): void {
 		$returned_full_name = is_array( $repository ) ? $repository['full_name'] ?? null : null;
 		$returned_uuid      = is_array( $repository ) ? $repository['uuid'] ?? null : null;
@@ -495,6 +509,42 @@ final readonly class BitbucketArchivePreparer {
 				throw new ProviderRequestFailed( new ProviderFailure( 'repository_identity_changed' ) );
 			}
 		}
+
+		if ( null !== $credential && $credential->is_access_token() ) {
+			if ( null !== $credential->get_project() ) {
+				$returned_project = is_array( $repository['project'] ?? null ) ? ( $repository['project']['key'] ?? null ) : null;
+				if ( ! is_string( $returned_project ) || '' === trim( $returned_project ) ) {
+					$this->throw_invalid_response( $kind );
+				}
+				if ( ! $credential->allows_project( $returned_project ) ) {
+					throw new ProviderRequestFailed( new ProviderFailure( 'permission_denied' ) );
+				}
+			}
+
+			$is_private = $repository['is_private'] ?? null;
+			if ( ! is_bool( $is_private ) ) {
+				$this->throw_invalid_response( $kind );
+			}
+			if ( $is_private ) {
+				self::throw_private_access_token_archive_unsupported();
+			}
+		}
+	}
+
+	private static function repository_fields( string $base_fields, string $prefix, #[SensitiveParameter] ?BitbucketCredential $credential ): string {
+		if ( null === $credential || ! $credential->is_access_token() ) {
+			return $base_fields;
+		}
+		$lead = '' === $prefix ? '' : $prefix . '.';
+
+		return $base_fields . ',' . $lead . 'is_private' . ( null !== $credential->get_project() ? ',' . $lead . 'project.key' : '' );
+	}
+
+	private static function throw_private_access_token_archive_unsupported(): never {
+		throw new ProviderRequestFailed(
+			new ProviderFailure( 'permission_denied', source_code: self::PRIVATE_ARCHIVE_CODE ),
+			new RuntimeException( self::PRIVATE_ARCHIVE_MESSAGE, 403 )
+		);
 	}
 
 	private function throw_invalid_response( string $kind ): never {
