@@ -20,6 +20,8 @@ final readonly class BitbucketCredentialPolicy implements ProviderCredentialPoli
 
 	private const TOKEN_CONSTANT        = 'RAN_BOOSTER_BB_TOKEN';
 	private const ALLOWED_CONSTANT_KEYS = array( 'workspace', 'email', 'token' );
+	private const MIN_TOKEN_BYTES       = 16;
+	private const MAX_TOKEN_BYTES       = 512;
 
 	private StandardCredentialPolicy $policy;
 
@@ -33,13 +35,17 @@ final readonly class BitbucketCredentialPolicy implements ProviderCredentialPoli
 				$workspace = $configuration['workspace'] ?? '';
 				$email     = $configuration['email'] ?? '';
 
-				if ( ! self::is_owner( $workspace )
-					|| false === filter_var( $email, FILTER_VALIDATE_EMAIL )
-					|| str_contains( $email, ':' )
-				) {
+				if ( ! self::is_owner( $workspace ) ) {
 					throw new InvalidCredentialInput(
 						InvalidCredentialInput::INVALID_CONFIGURATION,
-						'Bitbucket credentials require a valid workspace and account email.'
+						'Enter a valid Bitbucket workspace slug.'
+					);
+				}
+
+				if ( false === filter_var( $email, FILTER_VALIDATE_EMAIL ) || str_contains( $email, ':' ) ) {
+					throw new InvalidCredentialInput(
+						InvalidCredentialInput::INVALID_CONFIGURATION,
+						'Enter a valid Atlassian account email address.'
 					);
 				}
 
@@ -47,6 +53,40 @@ final readonly class BitbucketCredentialPolicy implements ProviderCredentialPoli
 					'workspace' => $workspace,
 					'email'     => $email,
 				);
+			},
+			submission_validator: static function ( #[SensitiveParameter] array $metadata, #[SensitiveParameter] string $secret ): void {
+				$kind = $metadata['kind'] ?? '';
+				if ( 'api-token' !== $kind ) {
+					throw new InvalidCredentialInput(
+						InvalidCredentialInput::CREDENTIAL_KIND_MISMATCH,
+						'Bitbucket supports only Atlassian API tokens.'
+					);
+				}
+
+				if ( 1 === preg_match( '/\A(?:gh[pousr]_|github_pat_)/', $secret ) ) {
+					throw new InvalidCredentialInput(
+						InvalidCredentialInput::INVALID_SECRET_SHAPE,
+						'This token looks like a GitHub token. Paste a Bitbucket Cloud API token instead.'
+					);
+				}
+
+				if ( 1 === preg_match( '/\Agl(?:pat|dt|rt|cbt|ptt|soat)-/', $secret ) ) {
+					throw new InvalidCredentialInput(
+						InvalidCredentialInput::INVALID_SECRET_SHAPE,
+						'This token looks like a GitLab token. Paste a Bitbucket Cloud API token instead.'
+					);
+				}
+
+				$length = strlen( $secret );
+				if ( $length < self::MIN_TOKEN_BYTES
+					|| $length > self::MAX_TOKEN_BYTES
+					|| 1 !== preg_match( '/\A[\x21-\x7E]+\z/D', $secret )
+				) {
+					throw new InvalidCredentialInput(
+						InvalidCredentialInput::INVALID_SECRET_SHAPE,
+						'Enter a Bitbucket Cloud API token containing 16 to 512 printable characters without spaces.'
+					);
+				}
 			},
 			constant_names: array( self::TOKEN_CONSTANT )
 		);
@@ -118,7 +158,23 @@ final readonly class BitbucketCredentialPolicy implements ProviderCredentialPoli
 			);
 		}
 
-		return $this->normalize_credential(
+		$raw_token = $value['token'] ?? null;
+		if ( ! is_string( $raw_token ) || 1 === preg_match( '/[\x00-\x1F\x7F]/', $raw_token ) ) {
+			throw new InvalidCredentialInput(
+				InvalidCredentialInput::INVALID_SECRET_SHAPE,
+				'RAN_BOOSTER_BB_TOKEN requires a single-line API token string.'
+			);
+		}
+
+		$token = trim( $raw_token, ' ' );
+		if ( '' === $token ) {
+			throw new InvalidCredentialInput(
+				InvalidCredentialInput::INVALID_SECRET_SHAPE,
+				'RAN_BOOSTER_BB_TOKEN requires a non-empty API token string.'
+			);
+		}
+
+		$normalized = $this->normalize_credential(
 			array(
 				'label'         => 'Deployment configuration',
 				'kind'          => 'api-token',
@@ -127,15 +183,30 @@ final readonly class BitbucketCredentialPolicy implements ProviderCredentialPoli
 					'email'     => $value['email'] ?? '',
 				),
 			),
-			$value['token'] ?? ''
+			$token
 		);
+		$this->validate_submitted_credential(
+			array(
+				'label'         => $normalized['label'],
+				'kind'          => $normalized['kind'],
+				'configuration' => $normalized['configuration'],
+			),
+			$normalized['secret']
+		);
+
+		return $normalized;
 	}
 
 	public function validate_submitted_credential(
 		#[SensitiveParameter] array $metadata,
 		#[SensitiveParameter] string $secret
 	): void {
-		$this->policy->validate_submitted_credential( $metadata, $secret );
+		try {
+			$this->policy->validate_submitted_credential( $metadata, $secret );
+		} catch ( InvalidCredentialInput $exception ) {
+			// Re-throw at this redacted boundary so Core frames carrying raw metadata cannot leak secrets or emails in traces.
+			throw new InvalidCredentialInput( $exception->reason, $exception->getMessage() );
+		}
 	}
 
 	private static function is_owner( string $owner ): bool {

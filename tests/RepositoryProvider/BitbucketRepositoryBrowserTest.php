@@ -721,6 +721,58 @@ final class BitbucketRepositoryBrowserTest extends TestCase {
 		self::assertNull( $clean->partial_reason );
 	}
 
+	public function test_accessible_browse_marks_private_repository_with_missing_default_branch_as_partial(): void {
+		$secrets = $this->secrets( array( 'primary' => $this->credential( 'acme', self::TOKEN_CANARY ) ) );
+		$this->queue(
+			array(
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(
+								$this->item( '{private-valid}', 'acme/private-valid', true ),
+								array(
+									'uuid'       => '{private-missing-branch}',
+									'full_name'  => 'acme/private-empty',
+									'is_private' => true,
+								),
+							),
+						)
+					)
+				),
+				$this->response(
+					200,
+					$this->json(
+						array(
+							'values' => array(
+								array(
+									'uuid'       => '{private-null-branch}',
+									'full_name'  => 'acme/private-null-branch',
+									'is_private' => true,
+									'mainbranch' => null,
+								),
+							),
+						)
+					)
+				),
+			)
+		);
+
+		$mixed = $this->browser( $secrets )->browse( RepositoryBrowseRequest::accessible( 'primary' ) );
+
+		self::assertSame( array( 'acme/private-valid' ), array_column( $this->rows( $mixed->repositories ), 'locator' ) );
+		self::assertTrue( $mixed->repositories[0]->private );
+		self::assertSame( 'primary', $mixed->repositories[0]->credential_id );
+		self::assertTrue( $mixed->is_partial() );
+		self::assertSame( RepositoryBrowseResult::PROVIDER, $mixed->partial_reason );
+
+		$only_missing = $this->browser( $secrets )->browse( RepositoryBrowseRequest::accessible( 'primary' ) );
+
+		self::assertSame( array(), $only_missing->repositories );
+		self::assertTrue( $only_missing->is_partial() );
+		self::assertSame( RepositoryBrowseResult::PROVIDER, $only_missing->partial_reason );
+	}
+
 	public function test_credential_store_failure_is_distinguished_from_missing_or_malformed_credential(): void {
 		$failing_secrets = new class() extends \RAN\Secrets\SecretsFile {
 			public function __construct() {

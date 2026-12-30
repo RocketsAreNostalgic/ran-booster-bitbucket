@@ -6,6 +6,9 @@ namespace RAN\Booster\Bitbucket;
 
 use RuntimeException;
 
+/**
+ * Typed Bitbucket credential loading exception distinguishing store failures from unusable profiles.
+ */
 final class BitbucketCredentialException extends RuntimeException {
 
 	public const STORE_UNAVAILABLE = 'store-unavailable';
@@ -24,10 +27,6 @@ final class BitbucketCredentialException extends RuntimeException {
 
 	public static function not_usable(): self {
 		return new self( self::NOT_USABLE, 'The selected Bitbucket credential is unavailable or invalid.' );
-	}
-
-	public static function unavailable(): self {
-		return self::not_usable();
 	}
 
 	public function get_reason(): string {
