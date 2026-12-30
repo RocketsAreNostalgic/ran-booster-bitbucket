@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Plugin Name: RAN Booster Bitbucket Cloud
+ * Plugin Name: RAN Booster for Bitbucket Cloud
  * Plugin URI: https://github.com/RocketsAreNostalgic/ran-booster-bitbucket
  * Description: Bitbucket Cloud provider for RAN Booster.
  * x-release-please-start-version

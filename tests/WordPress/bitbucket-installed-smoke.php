@@ -22,7 +22,7 @@ $plugin_file = WP_PLUGIN_DIR . '/ran-booster-bitbucket/ran-booster-bitbucket.php
 /** @var array<string, string> $plugin_data Installed headers are verified at the external WordPress boundary. */
 $plugin_data = get_plugin_data( $plugin_file, false, false );
 $expected    = array(
-	'Name'            => 'RAN Booster Bitbucket Cloud',
+	'Name'            => 'RAN Booster for Bitbucket Cloud',
 	'Version'         => $expected_version,
 	'UpdateURI'       => 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket',
 	'RequiresPlugins' => 'ran-booster',
@@ -45,7 +45,7 @@ if ( false === $addon || false === $core
 	throw new RuntimeException( 'The installed plugins did not load in the requested order.' );
 }
 
-if ( ! defined( 'RAN_BOOSTER_PROVIDER_API_VERSION' ) || 16 !== RAN_BOOSTER_PROVIDER_API_VERSION
+if ( ! defined( 'RAN_BOOSTER_PROVIDER_API_VERSION' ) || 17 !== RAN_BOOSTER_PROVIDER_API_VERSION
 	|| ! defined( 'RAN_BOOSTER_ADDON_API_VERSION' ) || 18 !== RAN_BOOSTER_ADDON_API_VERSION
 	|| ! interface_exists( RAN\RepositoryProvider\AuthenticatedWebhookDeliveryEvidenceReader::class )
 	|| ! class_exists( RAN\RepositoryProvider\ProviderRegistrationContext::class )
@@ -78,9 +78,20 @@ $store                    = new class() implements RAN\RepositoryProvider\Provid
 		return array();
 	}
 
-	// phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Preserve the ProviderCredentialStore foreign credential_material parameter signature in this inert test double.
 	public function credential_material( ?string $id = null ): ?array {
-		return null;
+		if ( 'smoke-profile' !== $id ) {
+			return null;
+		}
+
+		return array(
+			'provider'      => 'bb',
+			'kind'          => 'api-token',
+			'configuration' => array(
+				'workspace' => 'rocketsarenostalgic',
+				'email'     => 'deploy@example.test',
+			),
+			'secret'        => 'bitbucket-installed-smoke-token-canary',
+		);
 	}
 };
 $registry                 = new RAN\RepositoryProvider\ProviderRegistry(
@@ -127,7 +138,7 @@ if ( 1 !== count( array_filter( $providers, static fn( string $code ): bool => '
 $provider = $registry->get( 'bb' );
 $metadata = $provider->get_metadata();
 if ( 'bb' !== $metadata->code->value
-	|| $provider instanceof RAN\RepositoryProvider\RepositoryReleaseSupport
+	|| ! $provider instanceof RAN\RepositoryProvider\RepositoryReleaseSupport
 	|| $provider instanceof RAN\RepositoryProvider\RepositoryWebhookLifecycle
 ) {
 	throw new RuntimeException( 'The installed Bitbucket provider capability contract is invalid.' );
@@ -136,13 +147,11 @@ if ( ! $metadata->extension instanceof RAN\Extension\ExtensionMetadata
 	|| $expected_version !== $metadata->extension->version
 	|| 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket' !== $metadata->extension->homepage_url
 	|| 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues' !== $metadata->extension->support_url
-	|| 'Bitbucket' !== $metadata->extension->short_label
 	|| '0 0 24 24' !== $metadata->extension->icon_view_box
-	|| '#0052cc' !== $metadata->extension->primary_color
-	|| '#2684ff' !== $metadata->extension->secondary_color
-	|| ! is_array( $metadata->extension->icon_paths )
-	|| 1 !== count( $metadata->extension->icon_paths )
-	|| null !== $metadata->admin?->setup?->releases_documentation_url
+	|| '#1868db' !== $metadata->extension->primary_color
+	|| '#10364e' !== $metadata->extension->secondary_color
+	|| null !== $metadata->extension->icon_paths
+	|| 'https://support.atlassian.com/bitbucket-cloud/docs/deploy-build-artifacts-to-bitbucket-downloads/' !== $metadata->admin?->setup?->releases_documentation_url
 ) {
 	throw new RuntimeException( 'The installed Bitbucket provider metadata contract is invalid.' );
 }
@@ -184,7 +193,7 @@ $transport = static function ( mixed $response, array $arguments, string $url ) 
 	$expected_url = 'https://api.bitbucket.org/2.0/repositories/rocketsarenostalgic/ran-booster-fixture-public-plugin?fields=uuid%2Cfull_name%2Cis_private%2Cmainbranch.name';
 	if ( $url !== $expected_url
 		|| 0 !== ( $arguments['redirection'] ?? null )
-		|| 262144 !== ( $arguments['limit_response_size'] ?? null )
+		|| 262145 !== ( $arguments['limit_response_size'] ?? null )
 		|| true !== ( $arguments['reject_unsafe_urls'] ?? null )
 		|| 'application/json' !== ( $arguments['headers']['Accept'] ?? null )
 		|| 'RAN-Booster' !== ( $arguments['headers']['User-Agent'] ?? null )
@@ -245,4 +254,192 @@ if ( 1 !== count( $sections ) || 'ran-booster-documentation-bitbucket-cloud' !==
 	throw new RuntimeException( 'The installed Bitbucket documentation contribution is unavailable.' );
 }
 
-WP_CLI::success( 'Installed Bitbucket identity, load order, provider contract, authenticated-delivery diagnostic and controlled operation passed.' );
+$release_zip_temp = wp_tempnam( 'ran-booster-bitbucket-smoke.zip' );
+if ( '' === $release_zip_temp ) {
+	throw new RuntimeException( 'Unable to allocate temporary release smoke archive.' );
+}
+$release_zip = new ZipArchive();
+if ( true !== $release_zip->open( $release_zip_temp, ZipArchive::OVERWRITE ) ) {
+	wp_delete_file( $release_zip_temp );
+	throw new RuntimeException( 'Unable to create temporary release smoke archive.' );
+}
+$release_zip->addFromString(
+	'ran-booster-fixture-public-plugin/ran-booster-fixture-public-plugin.php',
+	"<?php\n/**\n * Plugin Name: RAN Booster Fixture Public Plugin\n * Version: 1.0.0\n * Update URI: https://bitbucket.org/rocketsarenostalgic/ran-booster-fixture-public-plugin\n * Requires at least: 7.0\n * Requires PHP: 8.3\n */\n"
+);
+$release_zip->close();
+// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Read local temporary smoke archive bytes.
+$release_payload = file_get_contents( $release_zip_temp );
+wp_delete_file( $release_zip_temp );
+if ( ! is_string( $release_payload ) || '' === $release_payload ) {
+	throw new RuntimeException( 'Unable to read temporary release smoke archive bytes.' );
+}
+$release_payload_bytes = strlen( $release_payload );
+$release_s3_url        = 'https://bbuseruploads.s3.amazonaws.com/5a314489-3bbb-4914-9568-01ee989751e1/downloads/asset-id/ran-booster-fixture-public-plugin-1.0.0.zip?Signature=test&Expires=' . ( time() + 3600 );
+$release_hops          = array();
+$release_transport     = static function ( mixed $response, array $arguments, string $url ) use ( &$release_hops, $release_payload, $release_payload_bytes, $release_s3_url ): array {
+	unset( $response );
+	$headers = is_array( $arguments['headers'] ?? null ) ? $arguments['headers'] : array();
+	if ( 'https://api.bitbucket.org/2.0/repositories/rocketsarenostalgic/ran-booster-fixture-public-plugin/refs/tags/v1.0.0?fields=name%2Ctarget.hash%2Ctarget.repository.uuid%2Ctarget.repository.full_name' === $url ) {
+		return array(
+			'headers'  => array(),
+			'body'     => wp_json_encode(
+				array(
+					'name'   => 'v1.0.0',
+					'target' => array(
+						'hash'       => '0123456789abcdef0123456789abcdef01234567',
+						'repository' => array(
+							'uuid'      => '{5a314489-3bbb-4914-9568-01ee989751e1}',
+							'full_name' => 'rocketsarenostalgic/ran-booster-fixture-public-plugin',
+						),
+					),
+				)
+			),
+			'response' => array(
+				'code'    => 200,
+				'message' => 'OK',
+			),
+			'cookies'  => array(),
+			'filename' => null,
+		);
+	}
+	if ( 'https://api.bitbucket.org/2.0/repositories/rocketsarenostalgic/ran-booster-fixture-public-plugin/downloads?pagelen=100&fields=values.name%2Cvalues.size%2Cvalues.created_on%2Cnext' === $url ) {
+		return array(
+			'headers'  => array(),
+			'body'     => wp_json_encode(
+				array(
+					'values' => array(
+						array(
+							'name'       => 'ran-booster-fixture-public-plugin-1.0.0.zip',
+							'size'       => $release_payload_bytes,
+							'created_on' => '2026-08-10T12:30:00Z',
+						),
+					),
+				)
+			),
+			'response' => array(
+				'code'    => 200,
+				'message' => 'OK',
+			),
+			'cookies'  => array(),
+			'filename' => null,
+		);
+	}
+	if ( 'https://api.bitbucket.org/2.0/repositories/rocketsarenostalgic/ran-booster-fixture-public-plugin/downloads/ran-booster-fixture-public-plugin-1.0.0.zip' === $url ) {
+		$auth = is_string( $headers['Authorization'] ?? null ) ? $headers['Authorization'] : '';
+		if ( ! str_starts_with( $auth, 'Basic ' ) ) {
+			throw new RuntimeException( 'Expected Hop-1 Basic authorization on Bitbucket download request.' );
+		}
+		$release_hops[] = 'api';
+
+		return array(
+			'headers'  => array(
+				'location' => $release_s3_url,
+			),
+			'body'     => '',
+			'response' => array(
+				'code'    => 302,
+				'message' => 'Found',
+			),
+			'cookies'  => array(),
+			'filename' => null,
+		);
+	}
+	if ( $release_s3_url === $url ) {
+		foreach ( array_keys( $headers ) as $header_name ) {
+			if ( 'authorization' === strtolower( (string) $header_name ) ) {
+				throw new RuntimeException( 'Authorization header leaked onto Bitbucket S3 redirect hop.' );
+			}
+		}
+		$target_file = is_string( $arguments['filename'] ?? null ) ? $arguments['filename'] : '';
+		if ( '' === $target_file ) {
+			throw new RuntimeException( 'Expected updater download stream filename on S3 redirect hop.' );
+		}
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Populate the updater's own streamed temp target inside the controlled pre_http_request smoke double.
+		file_put_contents( $target_file, $release_payload );
+		$release_hops[] = 's3';
+
+		return array(
+			'headers'  => array(),
+			'body'     => '',
+			'response' => array(
+				'code'    => 200,
+				'message' => 'OK',
+			),
+			'cookies'  => array(),
+			'filename' => $target_file,
+		);
+	}
+
+	throw new RuntimeException( 'Unexpected URL during Bitbucket release download smoke test: ' . $url );
+};
+add_filter( 'pre_http_request', $release_transport, 10, 3 );
+try {
+	$release_reference = new RAN\RepositoryProvider\RepositoryReference(
+		'rocketsarenostalgic/ran-booster-fixture-public-plugin',
+		'{5a314489-3bbb-4914-9568-01ee989751e1}',
+		true,
+		'smoke-profile'
+	);
+	$updater_bootstrap = WP_PLUGIN_DIR . '/ran-booster/vendor/rocketsarenostalgic/wp-release-updater/bootstrap.php';
+	$updater_registrar = require $updater_bootstrap;
+	if ( ! is_object( $updater_registrar ) ) {
+		throw new RuntimeException( 'Core release updater registrar is unavailable.' );
+	}
+	$with_release_source = array( $updater_registrar, 'with_release_source' );
+	if ( ! is_callable( $with_release_source ) ) {
+		throw new RuntimeException( 'Core release updater does not support custom release sources.' );
+	}
+	$configured_updater = $with_release_source(
+		'bb',
+		'https://bitbucket.org',
+		static fn (): array => array(
+			'ok'         => true,
+			'candidates' => array(),
+		),
+		static function ( string $release_identity, ?string $expected_tag ) use ( $provider, $release_reference ): array {
+			$resolved                    = $provider->resolve_release( $release_reference, $release_identity, $expected_tag );
+			$resolved['assurance_facts'] = array_intersect_key(
+				$resolved['assurance_facts'],
+				array(
+					'publication_immutable' => true,
+					'provenance_verified'   => true,
+				)
+			);
+
+			return array( 'ok' => true ) + $resolved;
+		},
+		$provider->expected_update_uri( $release_reference )
+	);
+	$releases_factory   = is_object( $configured_updater ) ? array( $configured_updater, 'releases' ) : null;
+	if ( ! is_callable( $releases_factory ) ) {
+		throw new RuntimeException( 'Core release updater prospective releases handle is unavailable.' );
+	}
+	$release_handle  = $releases_factory(
+		'plugin',
+		$release_reference->locator,
+		(string) $release_reference->provider_repository_id,
+		'bb',
+		'stable'
+	);
+	$inspect_release = is_object( $release_handle ) ? array( $release_handle, 'inspect' ) : null;
+	if ( ! is_callable( $inspect_release ) ) {
+		throw new RuntimeException( 'Core release updater inspect method is unavailable.' );
+	}
+	$inspected = $inspect_release( 'v1.0.0', 'v1.0.0' );
+	if ( ! is_array( $inspected )
+		|| true !== ( $inspected['ok'] ?? null )
+		|| 'release_inspected' !== ( $inspected['code'] ?? null )
+		|| array( 'api', 's3' ) !== $release_hops
+		|| ! is_array( $inspected['value'] ?? null )
+		|| '1.0.0' !== ( $inspected['value']['version'] ?? null )
+	) {
+		throw new RuntimeException(
+			'Bitbucket release download S3 redirect or updater inspection failed: ' . wp_json_encode( $inspected )
+		);
+	}
+} finally {
+	remove_filter( 'pre_http_request', $release_transport, 10 );
+}
+
+WP_CLI::success( 'Installed Bitbucket identity, load order, provider contract, authenticated-delivery diagnostic, controlled operation and release S3 redirect passed.' );

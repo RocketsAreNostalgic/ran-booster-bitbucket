@@ -1,4 +1,4 @@
-=== RAN Booster Bitbucket Cloud ===
+=== RAN Booster for Bitbucket Cloud ===
 Contributors: rocketsarenostalgic
 Tags: git, deploy, deployment, bitbucket
 Requires at least: 7.0
@@ -10,21 +10,21 @@ Stable tag: 0.1.0-beta.23
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Bitbucket Cloud provider and operational guide for the coordinated RAN Booster Add-on API 18 generation.
+Bitbucket Cloud support for RAN Booster, by Rockets Are Nostalgic.
 
 == Description ==
 
 This add-on restores the familiar Bitbucket Cloud tab in a compatible RAN
 Booster installation. It supports public and private repository discovery,
-API-token credential validation, archive preparation, webhook handling and
-diagnostics. Its add-on-owned Documentation guide covers API-token permissions,
-package connection, manual webhook setup, Transporter recovery, deactivation
-and support.
+API-token credential validation, archive preparation, published releases over
+Bitbucket Downloads and Tags, webhook handling and diagnostics. Its add-on-owned
+Documentation guide covers API-token permissions, package connection, manual
+webhook setup, Transporter recovery, deactivation and support.
 
 This free official add-on is distributed as a verified GitHub release artifact,
 not through WordPress.org. It also serves as the production-shaped reference for
 maintained provider extensions. It performs no provider registration or remote calls when RAN
-Booster Provider API 16 or Add-on API 18 is absent or incompatible. The optional
+Booster Provider API 17 or Add-on API 18 is absent or incompatible. The optional
 webhook lifecycle management capability is not yet implemented; use the
 included manual Bitbucket webhook guidance.
 
@@ -53,6 +53,8 @@ Use the GitHub issue tracker for ordinary support. Follow the repository's
 security policy for vulnerabilities. Never post credentials, webhook secrets,
 signed URLs, release assets, customer data or vulnerability details in a
 public issue.
+
+Notices and trademarks: https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/blob/main/NOTICE.md
 
 == Changelog ==
 

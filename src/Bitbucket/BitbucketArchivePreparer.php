@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace RAN\Booster\Bitbucket;
 
+use Closure;
 use InvalidArgumentException;
 use RAN\RepositoryProvider\ArchiveRequest;
 use RAN\RepositoryProvider\AuthenticatedPreparedArchive;
@@ -13,8 +14,10 @@ use RAN\RepositoryProvider\ProviderFailure;
 use RAN\RepositoryProvider\ProviderRequestFailed;
 use RAN\RepositoryProvider\RepositoryReference;
 use RAN\RepositoryProvider\StaleDeployment;
+use RAN\RepositoryProvider\Support\OperationRefused;
 use RuntimeException;
 use SensitiveParameter;
+use Throwable;
 
 /**
  * Resolves Bitbucket Cloud references to repository-bound immutable archive URLs.
@@ -28,13 +31,20 @@ final readonly class BitbucketArchivePreparer {
 	private const COMMIT_FIELDS           = 'hash,repository.uuid,repository.full_name';
 	private const REPOSITORY_PROBE_FIELDS = 'uuid,full_name';
 
+	/** @var (Closure(): bool)|null */
+	private ?Closure $operation_allowed;
+
+	/** @param (callable(): bool)|null $operation_allowed Optional fresh host authorization check wired to archive preparation. */
 	public function __construct(
 		private BitbucketCredentialLoader $credentials,
-		private BitbucketApiClient $api
+		private BitbucketApiClient $api,
+		?callable $operation_allowed = null
 	) {
+		$this->operation_allowed = null === $operation_allowed ? null : Closure::fromCallable( $operation_allowed );
 	}
 
 	public function prepare_archive( ArchiveRequest $request ): PreparedArchive {
+		$this->assert_operation_allowed();
 		$repository = $request->repository;
 
 		try {
@@ -47,17 +57,39 @@ final readonly class BitbucketArchivePreparer {
 		$repository_slug = $coordinates->get_repository_slug();
 		$full_name       = $coordinates->get_full_name();
 		$credential      = $this->archive_credential( $repository, $workspace );
+		$selected_commit = $request->selected_commit;
+
+		if ( null !== $selected_commit ) {
+			if ( 1 !== preg_match( '/\A[0-9a-f]{40}\z/D', $selected_commit ) ) {
+				throw new RuntimeException( 'The provider does not support this selected commit identity.', 400 );
+			}
+			if ( null === $repository->provider_repository_id || '' === trim( $repository->provider_repository_id ) ) {
+				throw new RuntimeException( 'Bitbucket selected-commit preparation requires a verified repository identity.', 400 );
+			}
+		}
 
 		$request->progress?->progress( 'bb.resolving_revision' );
-		$commit = $this->immutable_commit(
-			$workspace,
-			$repository_slug,
-			$full_name,
-			$repository->provider_repository_id,
-			$request->ref,
-			$request->expected_branch,
-			$credential
-		);
+		if ( null !== $selected_commit ) {
+			$commit = $this->verify_commit(
+				$workspace,
+				$repository_slug,
+				$full_name,
+				$repository->provider_repository_id,
+				$selected_commit,
+				$credential,
+				true
+			);
+		} else {
+			$commit = $this->immutable_commit(
+				$workspace,
+				$repository_slug,
+				$full_name,
+				$repository->provider_repository_id,
+				$request->ref,
+				$request->expected_branch,
+				$credential
+			);
+		}
 		$request->progress?->progress( 'bb.revision_verified' );
 		$url = self::ARCHIVE_BASE
 			. rawurlencode( $workspace )
@@ -69,8 +101,27 @@ final readonly class BitbucketArchivePreparer {
 
 		$head_verifier   = null;
 		$expected_branch = $request->expected_branch;
-		if ( null !== $expected_branch ) {
+		if ( null !== $selected_commit ) {
+			$head_verifier = function () use ( $workspace, $repository_slug, $full_name, $repository, $commit ): void {
+				$this->assert_operation_allowed();
+				$verification_credential = $this->archive_credential( $repository, $workspace );
+				$verified                = $this->verify_commit(
+					$workspace,
+					$repository_slug,
+					$full_name,
+					$repository->provider_repository_id,
+					$commit,
+					$verification_credential,
+					true
+				);
+
+				if ( ! hash_equals( $commit, $verified ) ) {
+					throw new StaleDeployment( 'The provider did not resolve the selected commit exactly.', 409 );
+				}
+			};
+		} elseif ( null !== $expected_branch ) {
 			$head_verifier = function () use ( $workspace, $repository_slug, $full_name, $repository, $expected_branch, $commit ): void {
+				$this->assert_operation_allowed();
 				$verification_credential = $this->archive_credential( $repository, $workspace );
 
 				$head = $this->resolve_branch(
@@ -90,9 +141,23 @@ final readonly class BitbucketArchivePreparer {
 
 		$authorizer = null === $credential
 			? null
-			: static fn ( array $arguments ): array => $credential->authorize( $arguments );
+			: $credential->authorize( ... );
 
-		return new AuthenticatedPreparedArchive( $url, $commit, $authorizer, $head_verifier );
+		return new AuthenticatedPreparedArchive( $url, $commit, $authorizer, $head_verifier, $this->operation_allowed );
+	}
+
+	private function assert_operation_allowed(): void {
+		if ( null === $this->operation_allowed ) {
+			return;
+		}
+		try {
+			$allowed = true === ( $this->operation_allowed )();
+		} catch ( Throwable ) {
+			$allowed = false;
+		}
+		if ( ! $allowed ) {
+			throw new OperationRefused( 'The Bitbucket archive operation is unavailable.' );
+		}
 	}
 
 	private function archive_credential( RepositoryReference $repository, string $workspace ): ?BitbucketCredential {
@@ -306,7 +371,8 @@ final readonly class BitbucketArchivePreparer {
 		string $full_name,
 		?string $provider_repository_id,
 		string $commit,
-		#[SensitiveParameter] ?BitbucketCredential $credential
+		#[SensitiveParameter] ?BitbucketCredential $credential,
+		bool $probe_missing = false
 	): string {
 		$url = self::API_BASE
 			. rawurlencode( $workspace )
@@ -317,7 +383,21 @@ final readonly class BitbucketArchivePreparer {
 			. '?'
 			. http_build_query( array( 'fields' => self::COMMIT_FIELDS ), '', '&', PHP_QUERY_RFC3986 );
 
-		$data = $this->request_json( $url, $credential, 'commit' );
+		try {
+			$data = $this->request_json( $url, $credential, 'commit' );
+		} catch ( ProviderRequestFailed $exception ) {
+			if ( $probe_missing && 404 === $exception->failure->http_status ) {
+				$this->fail_missing_branch(
+					$workspace,
+					$repository_slug,
+					$full_name,
+					$provider_repository_id,
+					$credential
+				);
+			}
+
+			throw $exception;
+		}
 
 		if ( ! is_string( $data['hash'] ?? null ) || ! hash_equals( $commit, $data['hash'] ) ) {
 			throw new RuntimeException( 'Bitbucket returned an invalid commit-verification response.', 502 );

@@ -28,7 +28,7 @@ final class BitbucketWebhookNormalizerTest extends TestCase {
 	private const COMMIT_B         = '89abcdef0123456789abcdef0123456789abcdef';
 	private const ZERO_COMMIT      = '0000000000000000000000000000000000000000';
 	private const DELIVERY_ID      = '{request-uuid-kept-verbatim}';
-	private const MAX_BODY_BYTES   = 262144;
+	private const MAX_BODY_BYTES   = 524288;
 	private const RETAINED_HEADERS = array( 'x-event-key', 'x-request-uuid', 'x-hub-signature' );
 
 	public function test_multi_change_push_produces_exact_ordered_neutral_events_sharing_the_raw_delivery_id(): void {

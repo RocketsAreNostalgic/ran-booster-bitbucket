@@ -4,82 +4,118 @@ declare(strict_types=1);
 
 namespace RAN\Booster\Bitbucket;
 
+use RAN\RepositoryProvider\Admin\CredentialFieldMetadata;
+use RAN\RepositoryProvider\Admin\CredentialKindMetadata;
+use RAN\RepositoryProvider\InvalidCredentialInput;
 use RAN\RepositoryProvider\ProviderCode;
 use RAN\RepositoryProvider\ProviderCredentialPolicy;
+use RAN\RepositoryProvider\Support\StandardCredentialPolicy;
 use RuntimeException;
 use SensitiveParameter;
 
+/**
+ * Bitbucket Cloud credential validation and constant-loading policy backed by Core's StandardCredentialPolicy.
+ */
 final readonly class BitbucketCredentialPolicy implements ProviderCredentialPolicy {
 
-	private const WORKSPACE_CONSTANT = 'RAN_BOOSTER_BITBUCKET_WORKSPACE';
-	private const EMAIL_CONSTANT     = 'RAN_BOOSTER_BITBUCKET_EMAIL';
-	private const TOKEN_CONSTANT     = 'RAN_BOOSTER_BITBUCKET_TOKEN';
+	private const TOKEN_CONSTANT        = 'RAN_BOOSTER_BB_TOKEN';
+	private const ALLOWED_CONSTANT_KEYS = array( 'workspace', 'email', 'token' );
+
+	private StandardCredentialPolicy $policy;
+
+	public function __construct() {
+		$this->policy = new StandardCredentialPolicy(
+			provider: ProviderCode::parse( 'bb' ),
+			kinds: array( self::kind_metadata() ),
+			host_validator: static function ( string $kind, #[SensitiveParameter] array $configuration ): array {
+				unset( $kind );
+
+				$workspace = $configuration['workspace'] ?? '';
+				$email     = $configuration['email'] ?? '';
+
+				if ( ! self::is_owner( $workspace )
+					|| false === filter_var( $email, FILTER_VALIDATE_EMAIL )
+					|| str_contains( $email, ':' )
+				) {
+					throw new InvalidCredentialInput(
+						InvalidCredentialInput::INVALID_CONFIGURATION,
+						'Bitbucket credentials require a valid workspace and account email.'
+					);
+				}
+
+				return array(
+					'workspace' => $workspace,
+					'email'     => $email,
+				);
+			},
+			constant_names: array( self::TOKEN_CONSTANT )
+		);
+	}
+
+	public static function kind_metadata(): CredentialKindMetadata {
+		return new CredentialKindMetadata(
+			'api-token',
+			'Bitbucket API token',
+			'API token',
+			'Paste the API token',
+			array(
+				new CredentialFieldMetadata(
+					'workspace',
+					'Workspace',
+					'text',
+					true,
+					'workspace-slug',
+					'The Bitbucket workspace that the token can access.'
+				),
+				new CredentialFieldMetadata(
+					'email',
+					'Atlassian account email',
+					'email',
+					true,
+					'name@example.com',
+					'The Atlassian account email used with the API token.'
+				),
+			)
+		);
+	}
 
 	public function get_provider(): ProviderCode {
-		return ProviderCode::parse( 'bb' );
+		return $this->policy->get_provider();
 	}
 
 	public function normalize_credential( #[SensitiveParameter] array $metadata, #[SensitiveParameter] mixed $secret ): array {
-		$label         = $this->required_string( $metadata['label'] ?? null, 'Credential label' );
-		$kind          = $this->required_string( $metadata['kind'] ?? null, 'Credential kind' );
-		$configuration = $metadata['configuration'] ?? array();
-		$raw_secret    = $secret;
-		$secret        = $this->required_string( $secret, 'Credential secret' );
-
-		if ( ! is_array( $configuration ) ) {
-			throw new RuntimeException( 'Credential configuration must be a record.' );
+		try {
+			return $this->policy->normalize_credential( $metadata, $secret );
+		} catch ( InvalidCredentialInput $exception ) {
+			// Re-throw at this redacted boundary so Core frames carrying raw metadata cannot leak email addresses in traces.
+			throw new InvalidCredentialInput( $exception->reason, $exception->getMessage() );
+		} catch ( RuntimeException $exception ) {
+			throw new RuntimeException( $exception->getMessage(), (int) $exception->getCode() );
 		}
-
-		if ( array() !== array_diff( array_keys( $configuration ), array( 'workspace', 'email' ) ) ) {
-			throw new RuntimeException( 'Bitbucket credential configuration contains unsupported fields.' );
-		}
-
-		if ( 'api-token' !== $kind ) {
-			throw new RuntimeException( 'Bitbucket credentials must use an API token.' );
-		}
-
-		$raw_email = $configuration['email'] ?? null;
-		$workspace = $this->required_string( $configuration['workspace'] ?? null, 'Bitbucket workspace' );
-		$email     = $this->required_string( $raw_email, 'Bitbucket account email' );
-
-		if ( ! $this->is_owner( $workspace )
-			|| false === filter_var( $email, FILTER_VALIDATE_EMAIL )
-			|| $this->has_email_delimiter_or_control( $raw_email )
-			|| $this->has_ascii_control( $raw_secret )
-		) {
-			throw new RuntimeException( 'Bitbucket credentials require a valid workspace and account email.' );
-		}
-
-		return array(
-			'label'         => $label,
-			'kind'          => $kind,
-			'configuration' => array(
-				'workspace' => $workspace,
-				'email'     => $email,
-			),
-			'secret'        => $secret,
-		);
 	}
 
 	public function get_constant_names(): array {
-		return array( self::WORKSPACE_CONSTANT, self::EMAIL_CONSTANT, self::TOKEN_CONSTANT );
+		return $this->policy->get_constant_names();
 	}
 
 	public function credential_from_constants( #[SensitiveParameter] array $constants ): ?array {
-		$workspace = $constants[ self::WORKSPACE_CONSTANT ] ?? '';
-		$email     = $constants[ self::EMAIL_CONSTANT ] ?? '';
-		$token     = $constants[ self::TOKEN_CONSTANT ] ?? '';
-		$values    = array_filter(
-			array( $workspace, $email, $token ),
-			static fn ( mixed $value ): bool => is_string( $value ) && '' !== trim( $value )
-		);
-
-		if ( array() === $values ) {
+		$value = $constants[ self::TOKEN_CONSTANT ] ?? null;
+		if ( null === $value ) {
 			return null;
 		}
 
-		if ( 3 !== count( $values ) ) {
-			throw new RuntimeException( 'Bitbucket deployment constants require workspace, email, and API token together.' );
+		if ( ! is_array( $value ) || array() === $value || array_is_list( $value ) ) {
+			throw new InvalidCredentialInput(
+				InvalidCredentialInput::INVALID_CONFIGURATION,
+				'RAN_BOOSTER_BB_TOKEN must be an associative array containing workspace, email, and token.'
+			);
+		}
+
+		if ( array() !== array_diff( array_keys( $value ), self::ALLOWED_CONSTANT_KEYS ) ) {
+			throw new InvalidCredentialInput(
+				InvalidCredentialInput::INVALID_CONFIGURATION,
+				'RAN_BOOSTER_BB_TOKEN contains unsupported fields.'
+			);
 		}
 
 		return $this->normalize_credential(
@@ -87,11 +123,11 @@ final readonly class BitbucketCredentialPolicy implements ProviderCredentialPoli
 				'label'         => 'Deployment configuration',
 				'kind'          => 'api-token',
 				'configuration' => array(
-					'workspace' => $workspace,
-					'email'     => $email,
+					'workspace' => $value['workspace'] ?? '',
+					'email'     => $value['email'] ?? '',
 				),
 			),
-			$token
+			$value['token'] ?? ''
 		);
 	}
 
@@ -99,26 +135,10 @@ final readonly class BitbucketCredentialPolicy implements ProviderCredentialPoli
 		#[SensitiveParameter] array $metadata,
 		#[SensitiveParameter] string $secret
 	): void {
-		unset( $metadata, $secret );
+		$this->policy->validate_submitted_credential( $metadata, $secret );
 	}
 
-	private function required_string( #[SensitiveParameter] mixed $value, string $name ): string {
-		if ( ! is_string( $value ) || '' === trim( $value ) ) {
-			throw new RuntimeException( $name . ' must be a non-empty string.' );
-		}
-
-		return trim( $value );
-	}
-
-	private function is_owner( string $owner ): bool {
+	private static function is_owner( string $owner ): bool {
 		return 1 === preg_match( '/\A[A-Za-z0-9](?:[A-Za-z0-9_-]{0,62}[A-Za-z0-9])?\z/D', $owner );
-	}
-
-	private function has_email_delimiter_or_control( #[SensitiveParameter] mixed $email ): bool {
-		return is_string( $email ) && 1 === preg_match( '/[:\x00-\x1F\x7F]/', $email );
-	}
-
-	private function has_ascii_control( #[SensitiveParameter] mixed $value ): bool {
-		return is_string( $value ) && 1 === preg_match( '/[\x00-\x1F\x7F]/', $value );
 	}
 }
