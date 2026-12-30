@@ -41,6 +41,13 @@ function bitbucket_credential_validation_http_requests(): array {
  * @param array<string, mixed> $arguments Request arguments.
  */
 function wp_remote_get( string $url, array $arguments ): mixed {
+	return wp_remote_request( $url, $arguments );
+}
+
+/**
+ * @param array<string, mixed> $arguments Request arguments.
+ */
+function wp_remote_request( string $url, array $arguments ): mixed {
 	$GLOBALS['ran_booster_bitbucket_credential_validation_requests'][] = array(
 		'url'       => $url,
 		'arguments' => $arguments,

@@ -35,3 +35,31 @@
  */
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound -- This analysis-only declaration must retain the exact WordPress transport function identity.
 function wp_remote_get( $url, $args = array() ) {}
+
+/**
+ * Model the unvalidated filterable transport result for non-GET HTTP requests.
+ *
+ * @param string $url URL to retrieve.
+ * @phpstan-param array{
+ *   method?: string,
+ *   timeout?: float,
+ *   redirection?: int,
+ *   httpversion?: string,
+ *   user-agent?: string,
+ *   reject_unsafe_urls?: bool,
+ *   blocking?: bool,
+ *   headers?: string|array<array-key, mixed>,
+ *   cookies?: array<array-key, mixed>,
+ *   body?: string|array<array-key, mixed>,
+ *   compress?: bool,
+ *   decompress?: bool,
+ *   sslverify?: bool,
+ *   sslcertificates?: string,
+ *   stream?: bool,
+ *   filename?: string,
+ *   limit_response_size?: int,
+ * } $args See WP_Http::request()
+ * @return mixed
+ */
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound -- This analysis-only declaration must retain the exact WordPress transport function identity.
+function wp_remote_request( $url, $args = array() ) {}

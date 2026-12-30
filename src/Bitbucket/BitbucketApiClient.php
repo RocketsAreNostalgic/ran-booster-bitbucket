@@ -16,6 +16,8 @@ final readonly class BitbucketApiClient {
 	public const MAX_RETRY_AFTER                  = 86400;
 	private const API_ORIGIN                      = 'https://api.bitbucket.org';
 	private const API_PATH                        = '/2.0/repositories/';
+	private const BRACED_HOOK_UUID_PATTERN        = '/\A\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}\z/D';
+	private const ALLOWED_METHODS                 = array( 'GET', 'POST', 'PUT', 'DELETE' );
 	private const CREDENTIAL_QUERY_PARAMETERS     = array(
 		'access_token',
 		'api_key',
@@ -64,8 +66,13 @@ final readonly class BitbucketApiClient {
 				'User-Agent' => 'RAN-Booster',
 			),
 			transport: static function ( string $method, #[SensitiveParameter] string $url, #[SensitiveParameter] array $arguments ): mixed {
-				unset( $method, $arguments['method'] );
-				$response = wp_remote_get( $url, $arguments );
+				if ( 'GET' === $method ) {
+					unset( $arguments['method'] );
+					$response = wp_remote_get( $url, $arguments );
+				} else {
+					$arguments['method'] = $method;
+					$response            = wp_remote_request( $url, $arguments );
+				}
 
 				if ( is_wp_error( $response ) ) {
 					if ( 'http_request_not_executed' === $response->get_error_code() ) {
@@ -95,9 +102,23 @@ final readonly class BitbucketApiClient {
 		float|int $timeout = 15,
 		int $response_size = 262144
 	): BitbucketApiResponse {
-		$this->assert_allowed_url( $url );
+		return $this->request( 'GET', $url, $credential, null, $timeout, $response_size );
+	}
 
-		$headers = array();
+	/**
+	 * Send one allow-listed Bitbucket Cloud repository API request (GET, or hook-scoped POST/PUT/DELETE).
+	 *
+	 * @throws BitbucketApiException        When the method, URL, transport, or response fails safety checks.
+	 * @throws BitbucketCredentialException When credential authorization headers cannot be prepared.
+	 */
+	public function request( string $method, #[SensitiveParameter] string $url, #[SensitiveParameter] ?BitbucketCredential $credential = null, #[SensitiveParameter] ?string $body = null, float|int $timeout = 15, int $response_size = 262144 ): BitbucketApiResponse {
+		$method = strtoupper( trim( $method ) );
+		if ( ! in_array( $method, self::ALLOWED_METHODS, true ) || ( in_array( $method, array( 'GET', 'DELETE' ), true ) && null !== $body ) || ( in_array( $method, array( 'POST', 'PUT' ), true ) && null === $body ) ) {
+			throw BitbucketApiException::invalid_url();
+		}
+
+		$this->assert_allowed_url( $url, $method );
+		$headers = null !== $body ? array( 'Content-Type' => 'application/json' ) : array();
 		if ( null !== $credential ) {
 			$authorized = $credential->authorize( array( 'headers' => array() ) );
 			if ( ! is_array( $authorized['headers'] ?? null ) ) {
@@ -112,10 +133,10 @@ final readonly class BitbucketApiClient {
 
 		try {
 			$result = $this->http->request(
-				'GET',
+				$method,
 				$url,
 				$headers,
-				null,
+				$body,
 				(float) $timeout,
 				$response_size
 			);
@@ -236,7 +257,7 @@ final readonly class BitbucketApiClient {
 		return false;
 	}
 
-	private function assert_allowed_url( #[SensitiveParameter] string $url ): void {
+	private function assert_allowed_url( #[SensitiveParameter] string $url, string $method = 'GET' ): void {
 		if ( '' === $url
 			|| 1 === preg_match( '/[\x00-\x20\x7F]/', $url )
 			|| str_contains( $url, '#' )
@@ -260,10 +281,25 @@ final readonly class BitbucketApiClient {
 			|| 1 === preg_match( '/%(?:25|2e|2f|5c)/i', $path )
 			|| 1 === preg_match( '/[\x00-\x1F\x7F]/', $decoded_path )
 			|| ! $this->has_canonical_repository_path( $decoded_path )
+			|| ! $this->is_allowed_method_target( $method, $decoded_path, $parts['query'] ?? null )
 			|| ! $this->has_allowed_query( $parts['query'] ?? null, $decoded_path )
 		) {
 			throw BitbucketApiException::invalid_url();
 		}
+	}
+
+	private function is_allowed_method_target( string $method, string $decoded_path, #[SensitiveParameter] mixed $query ): bool {
+		if ( 'GET' === $method ) {
+			return true;
+		}
+		$segments = explode( '/', substr( $decoded_path, strlen( self::API_PATH ) ) );
+		$count    = count( $segments );
+		if ( null !== $query || $count < 3 || ! BitbucketRepositoryCoordinates::is_workspace( $segments[0] ) || ! BitbucketRepositoryCoordinates::is_repository_slug( $segments[1] ) ) {
+			return false;
+		}
+
+		return ( 'POST' === $method && 3 === $count && 'hooks' === $segments[2] )
+			|| ( 'POST' !== $method && 4 === $count && 'hooks' === $segments[2] && 1 === preg_match( self::BRACED_HOOK_UUID_PATTERN, $segments[3] ) );
 	}
 
 	private function has_canonical_repository_path( string $path ): bool {
@@ -330,7 +366,7 @@ final readonly class BitbucketApiClient {
 			return self::COLLECTION_QUERY_PARAMETERS;
 		}
 
-		if ( 3 === $count && 'downloads' === $segments[2] ) {
+		if ( 3 === $count && in_array( $segments[2], array( 'downloads', 'hooks' ), true ) ) {
 			return self::COLLECTION_QUERY_PARAMETERS;
 		}
 

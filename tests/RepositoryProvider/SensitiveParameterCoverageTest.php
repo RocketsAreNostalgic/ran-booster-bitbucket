@@ -11,9 +11,12 @@ use RAN\Booster\Bitbucket\BitbucketApiException;
 use RAN\Booster\Bitbucket\BitbucketArchivePreparer;
 use RAN\Booster\Bitbucket\BitbucketCredential;
 use RAN\Booster\Bitbucket\BitbucketCredentialException;
+use RAN\Booster\Bitbucket\BitbucketCredentialLoader;
 use RAN\Booster\Bitbucket\BitbucketCredentialPolicy;
+use RAN\Booster\Bitbucket\BitbucketProvider;
 use RAN\Booster\Bitbucket\BitbucketReleases;
 use RAN\Booster\Bitbucket\BitbucketRepositoryBrowser;
+use RAN\Booster\Bitbucket\BitbucketWebhookLifecycle;
 use RAN\Booster\Bitbucket\BitbucketWebhookPolicy;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -38,11 +41,13 @@ final class SensitiveParameterCoverageTest extends TestCase {
 	private const EXPLICIT_SENSITIVE_PARAMETERS = array(
 		BitbucketApiClient::class         => array(
 			'get'                            => array( 'url', 'credential' ),
+			'request'                        => array( 'url', 'credential', 'body' ),
 			'parse_retry_after'              => array( 'response' ),
 			'parse_rate_limit_reset_at'      => array( 'response' ),
 			'parse_rate_limit_remaining'     => array( 'response' ),
 			'parse_www_authenticate_expired' => array( 'response' ),
 			'assert_allowed_url'             => array( 'url' ),
+			'is_allowed_method_target'       => array( 'query' ),
 			'has_allowed_query'              => array( 'query' ),
 		),
 		BitbucketArchivePreparer::class   => array(
@@ -62,6 +67,9 @@ final class SensitiveParameterCoverageTest extends TestCase {
 			'credential_from_constants'     => array( 'constants' ),
 			'validate_submitted_credential' => array( 'metadata', 'secret' ),
 		),
+		BitbucketProvider::class          => array(
+			'upsert' => array( 'signing_secret' ),
+		),
 		BitbucketReleases::class          => array(
 			'validate_tag_record'        => array( 'credential' ),
 			'assert_repository_identity' => array( 'credential' ),
@@ -74,6 +82,13 @@ final class SensitiveParameterCoverageTest extends TestCase {
 			'request_path_response'      => array( 'url', 'credential' ),
 			'assert_collection_page_url' => array( 'url' ),
 			'assert_commit_identity'     => array( 'credential' ),
+		),
+		BitbucketWebhookLifecycle::class  => array(
+			'upsert'                 => array( 'signing_secret' ),
+			'send_expecting'         => array( 'url', 'credential', 'body' ),
+			'send'                   => array( 'url', 'credential', 'body' ),
+			'is_valid_next_page_url' => array( 'next_url' ),
+			'encode_payload'         => array( 'signing_secret' ),
 		),
 		BitbucketWebhookPolicy::class     => array(
 			'normalize_webhook' => array( 'secret' ),
@@ -99,7 +114,7 @@ final class SensitiveParameterCoverageTest extends TestCase {
 		}
 
 		sort( $classes, SORT_STRING );
-		self::assertGreaterThanOrEqual( 16, count( $classes ) );
+		self::assertGreaterThanOrEqual( 17, count( $classes ) );
 
 		$missing = array();
 		$checked = array();
@@ -237,6 +252,21 @@ final class SensitiveParameterCoverageTest extends TestCase {
 				( new BitbucketApiClient() )->get(
 					'https://api.bitbucket.org/2.0/repositories/acme?token=' . $token_canary
 				);
+			},
+			'BitbucketApiClient::request'               => static function () use ( $secret_canary ): void {
+				( new BitbucketApiClient() )->request(
+					'POST',
+					'https://api.bitbucket.org/2.0/repositories/acme/plugin/hooks?secret=' . $secret_canary,
+					null,
+					'{"secret":"' . $secret_canary . '"}'
+				);
+			},
+			'BitbucketWebhookLifecycle::upsert'         => static function () use ( $secret_canary ): void {
+				$lifecycle = new BitbucketWebhookLifecycle(
+					new BitbucketCredentialLoader( new BitbucketProviderCredentialStore( new BitbucketCredentialValidationSecretsStub( array() ) ) ),
+					new BitbucketApiClient()
+				);
+				$lifecycle->upsert( '', 'acme/plugin', 'https://example.test/wp-json/ran-booster/v1/webhooks/bb', 'profile', $secret_canary );
 			},
 			'BitbucketWebhookPolicy::normalize_webhook' => static function () use ( $secret_canary ): void {
 				( new BitbucketWebhookPolicy() )->normalize_webhook(

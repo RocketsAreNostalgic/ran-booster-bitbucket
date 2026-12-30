@@ -18,6 +18,7 @@ use RAN\Booster\Bitbucket\BitbucketDiagnostics;
 use RAN\Booster\Bitbucket\BitbucketProvider;
 use RAN\Booster\Bitbucket\BitbucketReleases;
 use RAN\Booster\Bitbucket\BitbucketRepositoryBrowser;
+use RAN\Booster\Bitbucket\BitbucketWebhookLifecycle;
 use RAN\Booster\Bitbucket\BitbucketWebhookNormalizer;
 use RAN\RepositoryProvider\AuthenticatedWebhookDeliveryEvidence;
 use RAN\RepositoryProvider\ProviderBoundWebhookDeliveryEvidenceReader;
@@ -77,7 +78,8 @@ final class BitbucketDiagnosticsBoundaryTest extends TestCase {
 					static fn (): bool => false
 				)
 			),
-			new BitbucketReleases( $loader, $api )
+			new BitbucketReleases( $loader, $api ),
+			new BitbucketWebhookLifecycle( $loader, $api )
 		);
 
 		$results = $provider->get_provider_diagnostics()->diagnose( new ProviderDiagnosticRequest() );

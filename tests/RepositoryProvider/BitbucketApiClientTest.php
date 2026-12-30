@@ -211,6 +211,8 @@ final class BitbucketApiClientTest extends TestCase {
 			'https://api.bitbucket.org/2.0/repositories/workspace/repo/refs/tags/v1.0.0?fields=name',
 			'https://api.bitbucket.org/2.0/repositories/workspace/repo/refs/tags?pagelen=100&sort=-target.date&fields=values.name',
 			'https://api.bitbucket.org/2.0/repositories/workspace/repo/downloads?pagelen=100&fields=values.name',
+			'https://api.bitbucket.org/2.0/repositories/workspace/repo/hooks?pagelen=100&page=2&after=opaque%3Acursor',
+			'https://api.bitbucket.org/2.0/repositories/workspace/repo/hooks/%7B5a314489-3bbb-4914-9568-01ee989751e1%7D',
 			'https://api.bitbucket.org/2.0/repositories/workspace/repo/src/0123456789abcdef0123456789abcdef01234567/packages/My%20Plugin?format=meta&fields=type%2Cpath%2Ccommit.hash%2Ccommit.repository.uuid%2Ccommit.repository.full_name',
 		);
 
@@ -517,6 +519,65 @@ final class BitbucketApiClientTest extends TestCase {
 			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- Verify raw response headers and secrets are never retained on BitbucketApiResponse.
 			self::assertStringNotContainsString( self::TOKEN, serialize( $response ), $context );
 		}
+	}
+
+	public function test_hook_scoped_write_requests_enforce_strict_methods_paths_and_json_headers(): void {
+		$client     = new BitbucketApiClient();
+		$credential = $this->credential();
+		$hook_uuid  = '%7B5a314489-3bbb-4914-9568-01ee989751e1%7D';
+		$hooks_url  = 'https://api.bitbucket.org/2.0/repositories/rockets-are-nostalgic/plugin/hooks';
+		$hook_url   = $hooks_url . '/' . $hook_uuid;
+		$payload    = '{"active":true}';
+
+		\RAN\Booster\Bitbucket\bitbucket_repository_http_queue(
+			array(
+				$this->response( 201, '{"uuid":"{5a314489-3bbb-4914-9568-01ee989751e1}"}' ),
+				$this->response( 200, '{"uuid":"{5a314489-3bbb-4914-9568-01ee989751e1}"}' ),
+				$this->response( 204, '' ),
+			)
+		);
+
+		self::assertSame( 201, $client->request( 'POST', $hooks_url, $credential, $payload )->get_status() );
+		self::assertSame( 200, $client->request( 'PUT', $hook_url, $credential, $payload )->get_status() );
+		self::assertSame( 204, $client->request( 'DELETE', $hook_url, $credential )->get_status() );
+
+		$requests = \RAN\Booster\Bitbucket\bitbucket_credential_validation_http_requests();
+		self::assertCount( 3, $requests );
+		self::assertSame( 'POST', $requests[0]['arguments']['method'] );
+		self::assertSame( 'application/json', $requests[0]['arguments']['headers']['Content-Type'] );
+		self::assertSame( $payload, $requests[0]['arguments']['body'] );
+		self::assertSame( 'PUT', $requests[1]['arguments']['method'] );
+		self::assertSame( 'application/json', $requests[1]['arguments']['headers']['Content-Type'] );
+		self::assertSame( 'DELETE', $requests[2]['arguments']['method'] );
+		self::assertArrayNotHasKey( 'body', $requests[2]['arguments'] );
+		self::assertArrayNotHasKey( 'Content-Type', $requests[2]['arguments']['headers'] );
+
+		\RAN\Booster\Bitbucket\bitbucket_repository_http_queue( array() );
+		$rejected = array(
+			array( 'PATCH', $hook_url, $payload ),
+			array( 'POST', $hooks_url, null ),
+			array( 'PUT', $hook_url, null ),
+			array( 'DELETE', $hook_url, $payload ),
+			array( 'GET', $hooks_url, $payload ),
+			array( 'POST', $hook_url, $payload ),
+			array( 'POST', $hooks_url . '?pagelen=1', $payload ),
+			array( 'POST', 'https://api.bitbucket.org/2.0/repositories/rockets-are-nostalgic/plugin', $payload ),
+			array( 'PUT', $hooks_url, $payload ),
+			array( 'PUT', $hooks_url . '/5a314489-3bbb-4914-9568-01ee989751e1', $payload ),
+			array( 'PUT', $hooks_url . '/%7B5A314489-3BBB-4914-9568-01EE989751E1%7D', $payload ),
+			array( 'DELETE', $hooks_url . '/not-a-uuid', null ),
+			array( 'DELETE', $hook_url . '?fields=uuid', null ),
+			array( 'DELETE', 'https://api.bitbucket.org/2.0/repositories/rockets-are-nostalgic/plugin/downloads/file.zip', null ),
+		);
+		foreach ( $rejected as [$method, $url, $body] ) {
+			try {
+				$client->request( $method, $url, $credential, $body );
+				self::fail( 'Expected disallowed request to fail: ' . $method . ' ' . $url );
+			} catch ( BitbucketApiException $exception ) {
+				self::assertSame( BitbucketApiException::INVALID_URL, $exception->get_reason(), $method . ' ' . $url );
+			}
+		}
+		self::assertSame( array(), \RAN\Booster\Bitbucket\bitbucket_credential_validation_http_requests() );
 	}
 
 	private function credential(): BitbucketCredential {
