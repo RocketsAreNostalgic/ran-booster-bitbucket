@@ -51,9 +51,12 @@ final readonly class BitbucketCredentialValidator implements CredentialValidator
 
 		$failure = $response->to_provider_failure( 'http_4xx_other' );
 		if ( null !== $failure ) {
+			if ( in_array( $failure->reason, array( 'rate_limited', 'rate_limited_secondary' ), true ) ) {
+				return CredentialValidationResult::rate_limited( $failure );
+			}
+
 			return match ( $response->get_status() ) {
 				401, 403, 404 => CredentialValidationResult::invalid( $failure ),
-				429 => CredentialValidationResult::rate_limited( $failure ),
 				default => CredentialValidationResult::unavailable( $failure ),
 			};
 		}

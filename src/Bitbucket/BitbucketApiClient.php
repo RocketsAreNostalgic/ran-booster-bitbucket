@@ -140,7 +140,9 @@ final readonly class BitbucketApiClient {
 			$result['status'],
 			$result['body'],
 			self::parse_retry_after( $raw_response ),
-			self::parse_rate_limit_reset_at( $raw_response )
+			self::parse_rate_limit_reset_at( $raw_response ),
+			self::parse_rate_limit_remaining( $raw_response ),
+			401 === $result['status'] && self::parse_www_authenticate_expired( $raw_response )
 		);
 	}
 
@@ -178,6 +180,63 @@ final readonly class BitbucketApiClient {
 			429,
 			array( 'headers' => array( 'x-ratelimit-reset' => $raw ) )
 		)?->reset_at;
+	}
+
+	/**
+	 * Parse X-RateLimit-Remaining as a non-negative integer, returning the lowest valid value.
+	 *
+	 * @param array<string, mixed> $response Raw WordPress HTTP response.
+	 */
+	public static function parse_rate_limit_remaining( #[SensitiveParameter] array $response ): ?int {
+		$raw = wp_remote_retrieve_header( $response, 'x-ratelimit-remaining' );
+		if ( '' === $raw || array() === $raw ) {
+			return null;
+		}
+
+		$resolved = null;
+		foreach ( is_array( $raw ) ? $raw : array( $raw ) as $header ) {
+			foreach ( explode( ',', $header ) as $part ) {
+				$trimmed = trim( $part );
+				if ( 1 !== preg_match( '/\A[0-9]+\z/D', $trimmed ) ) {
+					continue;
+				}
+				$normalized = ltrim( $trimmed, '0' );
+				$value      = '' === $normalized ? 0 : filter_var( $normalized, FILTER_VALIDATE_INT );
+				if ( is_int( $value ) && ( null === $resolved || $value < $resolved ) ) {
+					$resolved = $value;
+				}
+			}
+		}
+
+		return $resolved;
+	}
+
+	/**
+	 * Detect an explicit token-expiration challenge in WWW-Authenticate without retaining raw header text.
+	 *
+	 * @param array<string, mixed> $response Raw WordPress HTTP response.
+	 */
+	public static function parse_www_authenticate_expired( #[SensitiveParameter] array $response ): bool {
+		$raw = wp_remote_retrieve_header( $response, 'www-authenticate' );
+		if ( '' === $raw || array() === $raw ) {
+			return false;
+		}
+
+		foreach ( is_array( $raw ) ? $raw : array( $raw ) as $header ) {
+			if ( strlen( $header ) > 2048 || 1 === preg_match( '/[\x00-\x08\x0A-\x1F\x7F]/', $header ) ) {
+				continue;
+			}
+			if ( 1 === preg_match( '/(?:^|[,\s])error=(?:"expired_token"|expired_token)(?:$|[,\s])/i', $header ) ) {
+				return true;
+			}
+			if ( 1 === preg_match( '/(?:^|[,\s])error=(?:"invalid_token"|invalid_token)(?:$|[,\s])/i', $header )
+				&& 1 === preg_match( '/(?:^|[,\s])error_description="[^"]*\bexpired\b[^"]*"/i', $header )
+			) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private function assert_allowed_url( #[SensitiveParameter] string $url ): void {

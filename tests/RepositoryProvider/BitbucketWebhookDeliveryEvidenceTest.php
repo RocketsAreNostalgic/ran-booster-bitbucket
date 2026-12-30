@@ -23,6 +23,7 @@ final class BitbucketWebhookDeliveryEvidenceTest extends TestCase {
 
 		self::assertSame( ProviderDiagnosticResult::PASSED, $result->status );
 		self::assertSame( 'bb.webhook.delivery_verified', $result->code );
+		self::assertStringContainsString( '2026-09-15 12:00:00 UTC', $result->message );
 	}
 
 	public function test_authenticated_delivery_without_managed_package_match_remains_warning(): void {
@@ -36,6 +37,7 @@ final class BitbucketWebhookDeliveryEvidenceTest extends TestCase {
 
 		self::assertSame( ProviderDiagnosticResult::WARNING, $result->status );
 		self::assertSame( 'bb.webhook.delivery_unmatched', $result->code );
+		self::assertStringContainsString( '2026-09-15 12:00:00 UTC', $result->message );
 	}
 
 	public function test_unavailable_delivery_evidence_fails_closed_without_exception_text(): void {

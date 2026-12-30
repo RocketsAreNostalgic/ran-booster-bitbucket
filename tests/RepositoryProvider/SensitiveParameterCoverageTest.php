@@ -36,11 +36,13 @@ final class SensitiveParameterCoverageTest extends TestCase {
 	 */
 	private const EXPLICIT_SENSITIVE_PARAMETERS = array(
 		BitbucketApiClient::class         => array(
-			'get'                       => array( 'url', 'credential' ),
-			'parse_retry_after'         => array( 'response' ),
-			'parse_rate_limit_reset_at' => array( 'response' ),
-			'assert_allowed_url'        => array( 'url' ),
-			'has_allowed_query'         => array( 'query' ),
+			'get'                            => array( 'url', 'credential' ),
+			'parse_retry_after'              => array( 'response' ),
+			'parse_rate_limit_reset_at'      => array( 'response' ),
+			'parse_rate_limit_remaining'     => array( 'response' ),
+			'parse_www_authenticate_expired' => array( 'response' ),
+			'assert_allowed_url'             => array( 'url' ),
+			'has_allowed_query'              => array( 'query' ),
 		),
 		BitbucketCredential::class        => array(
 			'__construct'   => array( 'email', 'token' ),

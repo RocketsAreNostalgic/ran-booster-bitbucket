@@ -18,6 +18,9 @@ use RAN\RepositoryProvider\WebhookRejected;
 use RAN\RepositoryProvider\WebhookRequest;
 use Throwable;
 
+/**
+ * Bitbucket Cloud inbound webhook normalizer and site-wide readiness diagnostic.
+ */
 final readonly class BitbucketWebhookNormalizer implements WebhookNormalizer {
 
 	private const MAX_HEADER_BYTES = 128;
@@ -75,7 +78,10 @@ final readonly class BitbucketWebhookNormalizer implements WebhookNormalizer {
 			return new ProviderDiagnosticResult(
 				ProviderDiagnosticResult::WARNING,
 				'bb.webhook.delivery_unmatched',
-				'Booster authenticated a Bitbucket delivery, but it did not match a managed package.',
+				sprintf(
+					'Booster authenticated a Bitbucket delivery at %s UTC, but it did not match a managed package.',
+					$delivery->received_at
+				),
 				'Confirm the repository identity and managed package configuration, then send another Bitbucket delivery.'
 			);
 		}
@@ -83,14 +89,17 @@ final readonly class BitbucketWebhookNormalizer implements WebhookNormalizer {
 		return new ProviderDiagnosticResult(
 			ProviderDiagnosticResult::PASSED,
 			'bb.webhook.delivery_verified',
-			'Booster authenticated a Bitbucket delivery that matched a managed package.',
+			sprintf(
+				'Booster authenticated a Bitbucket delivery at %s UTC that matched a managed package.',
+				$delivery->received_at
+			),
 			'No remediation is required.'
 		);
 	}
 
 	public function normalize_webhook( WebhookRequest $request ): WebhookEnvelope {
 		if ( ! $request->get_provider()->equals( ProviderCode::parse( 'bb' ) ) ) {
-			throw new WebhookRejected( 400, 'Webhook provider does not match Bitbucket.' );
+			throw new WebhookRejected( 400, 'Webhook provider does not match Bitbucket.', 'invalid_request' );
 		}
 
 		$body = $request->get_body();
@@ -98,7 +107,7 @@ final readonly class BitbucketWebhookNormalizer implements WebhookNormalizer {
 		$event_key = $this->event_key( $request );
 		if ( 'repo:push' !== $event_key ) {
 			$request->require_verification();
-			return WebhookEnvelope::ignored();
+			return WebhookEnvelope::ignored( 'ignored_type' );
 		}
 
 		$delivery_id  = $this->delivery_id( $request );
@@ -107,19 +116,15 @@ final readonly class BitbucketWebhookNormalizer implements WebhookNormalizer {
 		$repository   = $this->push_repository( $payload );
 
 		if ( ! $this->policy->authorize_webhook( $verification, $repository['id'], $repository['coordinates']->get_full_name() ) ) {
-			throw new WebhookRejected( 401, 'Webhook authentication failed.' );
+			throw new WebhookRejected( 401, 'Webhook authentication failed.', 'scope_mismatch' );
 		}
 
-		$events = $this->push_events(
+		return $this->push_envelope(
 			$payload['push']['changes'],
 			$repository['coordinates']->get_full_name(),
 			$repository['id'],
 			$delivery_id
 		);
-
-		return array() === $events
-			? WebhookEnvelope::ignored()
-			: WebhookEnvelope::events( ...$events );
 	}
 
 	private function unverified_delivery_result(): ProviderDiagnosticResult {
@@ -135,7 +140,7 @@ final readonly class BitbucketWebhookNormalizer implements WebhookNormalizer {
 		$event_key = $this->bounded_header( $request->get_raw_header_values( 'x-event-key' ) );
 
 		if ( null === $event_key ) {
-			throw new WebhookRejected( 400, 'Bitbucket event key is required.' );
+			throw new WebhookRejected( 400, 'Bitbucket event key is required.', 'invalid_request' );
 		}
 
 		return $event_key;
@@ -145,7 +150,7 @@ final readonly class BitbucketWebhookNormalizer implements WebhookNormalizer {
 		$delivery_id = $this->bounded_header( $request->get_raw_header_values( 'x-request-uuid' ) );
 
 		if ( null === $delivery_id ) {
-			throw new WebhookRejected( 400, 'Bitbucket request identifier is required.' );
+			throw new WebhookRejected( 400, 'Bitbucket request identifier is required.', 'invalid_request' );
 		}
 
 		return $delivery_id;
@@ -169,11 +174,11 @@ final readonly class BitbucketWebhookNormalizer implements WebhookNormalizer {
 		try {
 			$payload = json_decode( $body, true, 512, JSON_BIGINT_AS_STRING | JSON_THROW_ON_ERROR );
 		} catch ( JsonException ) {
-			throw new WebhookRejected( 400, 'Bitbucket push payload is invalid.' );
+			throw new WebhookRejected( 400, 'Bitbucket push payload must be valid JSON.', 'payload_invalid' );
 		}
 
 		if ( ! is_array( $payload ) ) {
-			throw new WebhookRejected( 400, 'Bitbucket push payload is invalid.' );
+			throw new WebhookRejected( 400, 'Bitbucket push payload must be a JSON object.', 'payload_invalid' );
 		}
 
 		return $payload;
@@ -187,18 +192,22 @@ final readonly class BitbucketWebhookNormalizer implements WebhookNormalizer {
 		if ( ! is_array( $payload['repository'] ?? null )
 			|| ! is_string( $payload['repository']['full_name'] ?? null )
 			|| ! is_string( $payload['repository']['uuid'] ?? null )
-			|| ! is_array( $payload['push'] ?? null )
+		) {
+			throw new WebhookRejected( 400, 'Bitbucket push payload is missing repository metadata.', 'payload_invalid' );
+		}
+
+		if ( ! is_array( $payload['push'] ?? null )
 			|| ! is_array( $payload['push']['changes'] ?? null )
 			|| ! array_is_list( $payload['push']['changes'] )
 			|| array() === $payload['push']['changes']
 		) {
-			throw new WebhookRejected( 400, 'Bitbucket push payload is invalid.' );
+			throw new WebhookRejected( 400, 'Bitbucket push payload is missing push changes.', 'payload_invalid' );
 		}
 
 		try {
 			$coordinates = BitbucketRepositoryCoordinates::from_full_name( $payload['repository']['full_name'] );
 		} catch ( InvalidArgumentException ) {
-			throw new WebhookRejected( 400, 'Bitbucket push payload is invalid.' );
+			throw new WebhookRejected( 400, 'Bitbucket push repository name is invalid.', 'payload_invalid' );
 		}
 
 		$repository_id = trim( $payload['repository']['uuid'] );
@@ -206,7 +215,7 @@ final readonly class BitbucketWebhookNormalizer implements WebhookNormalizer {
 			|| strlen( $repository_id ) > self::MAX_UUID_BYTES
 			|| 1 === preg_match( '/[\x00-\x20\x7F]/', $repository_id )
 		) {
-			throw new WebhookRejected( 400, 'Bitbucket push payload is invalid.' );
+			throw new WebhookRejected( 400, 'Bitbucket push repository identifier is invalid.', 'payload_invalid' );
 		}
 
 		return array(
@@ -217,37 +226,39 @@ final readonly class BitbucketWebhookNormalizer implements WebhookNormalizer {
 
 	/**
 	 * @param list<mixed> $changes Bitbucket reference changes.
-	 * @return list<PushEvent>
 	 */
-	private function push_events(
+	private function push_envelope(
 		array $changes,
 		string $repository,
 		string $repository_id,
 		string $delivery_id
-	): array {
+	): WebhookEnvelope {
 		if ( count( $changes ) > 32 ) {
-			throw new WebhookRejected( 400, 'Bitbucket push payload contains too many changes.' );
+			throw new WebhookRejected( 400, 'Bitbucket push payload contains too many changes.', 'event_fanout_exceeded' );
 		}
 
-		$events = array();
+		$events       = array();
+		$skip_reasons = array();
 
 		foreach ( $changes as $change ) {
 			if ( ! is_array( $change )
 				|| ( array_key_exists( 'closed', $change ) && ! is_bool( $change['closed'] ) )
 				|| ! array_key_exists( 'new', $change )
 			) {
-				throw new WebhookRejected( 400, 'Bitbucket push payload is invalid.' );
+				throw new WebhookRejected( 400, 'Bitbucket push change entry is invalid.', 'payload_invalid' );
 			}
 
 			if ( true === ( $change['closed'] ?? false ) || null === $change['new'] ) {
+				$skip_reasons['ignored_deletion'] = true;
 				continue;
 			}
 
 			if ( ! is_array( $change['new'] ) || ! is_string( $change['new']['type'] ?? null ) ) {
-				throw new WebhookRejected( 400, 'Bitbucket push payload is invalid.' );
+				throw new WebhookRejected( 400, 'Bitbucket push change target is invalid.', 'payload_invalid' );
 			}
 
 			if ( 'branch' !== $change['new']['type'] ) {
+				$skip_reasons['ignored_ref'] = true;
 				continue;
 			}
 
@@ -260,10 +271,11 @@ final readonly class BitbucketWebhookNormalizer implements WebhookNormalizer {
 				|| ! is_string( $commit )
 				|| 1 !== preg_match( '/\A[a-f0-9]{40}\z/i', $commit )
 			) {
-				throw new WebhookRejected( 400, 'Bitbucket push payload is invalid.' );
+				throw new WebhookRejected( 400, 'Bitbucket push branch or commit is invalid.', 'payload_invalid' );
 			}
 
 			if ( 1 === preg_match( '/\A0{40}\z/', $commit ) ) {
+				$skip_reasons['ignored_zero_commits'] = true;
 				continue;
 			}
 
@@ -277,7 +289,13 @@ final readonly class BitbucketWebhookNormalizer implements WebhookNormalizer {
 			);
 		}
 
-		return $events;
+		if ( array() !== $events ) {
+			return WebhookEnvelope::events( ...$events );
+		}
+
+		return WebhookEnvelope::ignored(
+			1 === count( $skip_reasons ) ? array_key_first( $skip_reasons ) : 'ignored'
+		);
 	}
 
 	private function is_branch( string $branch ): bool {
