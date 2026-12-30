@@ -3,6 +3,14 @@
 All notable changes are documented here. Release Please maintains released
 sections from Conventional Commits.
 
+## [0.1.0-beta.24](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/compare/v0.1.0-beta.23...v0.1.0-beta.24) (2026-12-30)
+
+
+### Features
+
+* **admin-ui:** link paused compatibility notice to Booster help ([#168](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues/168)) ([1eb6c73](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/commit/1eb6c7357a28d5e5b8175280ddc3b84db92fd2c1)), closes [#167](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues/167)
+* **provider:** adopt api 17, sdk, bb token, and cloud releases ([#161](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues/161)) ([f65a5a1](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/commit/f65a5a13c845890417be3204423269491ecd0a61))
+
 ## [0.1.0-beta.23](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/compare/v0.1.0-beta.22...v0.1.0-beta.23) (2026-12-16)
 
 
