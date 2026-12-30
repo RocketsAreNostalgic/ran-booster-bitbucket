@@ -73,7 +73,7 @@ contracts:
 - **Tag format:** Push SemVer tags starting with `v`, such as `v1.2.3` or
   `v1.2.3-rc.1` (tags with a hyphenated prerelease suffix are treated as preview
   releases). Do not include `+` build metadata, and keep tag names at or under
-  101 bytes.
+  100 bytes.
 - **Single top-level folder:** The ZIP must extract to one top-level directory
   (`<slug>/...`) matching the installed WordPress plugin or theme directory
   name, containing the main plugin PHP file or theme `style.css`, with plain
@@ -139,7 +139,7 @@ pipelines:
               <?php
               [$script, $file, $version, $expectedUri, $tag, $zipName] = $argv;
               if (
-                  strlen($tag) > 101
+                  strlen($tag) > 100
                   || str_contains($tag, '+')
                   || 1 !== preg_match('/\A(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?\z/D', $version)
               ) {
@@ -208,7 +208,11 @@ tests/ export-ignore
 such as `vendor/` or compiled JS/CSS assets. If your release requires a build
 step:
 
-1. Include `zip` in the `apt-get install` line.
+1. Include `zip` in the `apt-get install` line, and make sure your build
+   toolchain is available — `php:8.3-cli` does not preinstall Composer or
+   Node.js/npm, so either install them in the step (for example, `composer` or
+   `nodejs npm`) or switch `image:` to a container that includes PHP 8.3 and
+   your required build tools.
 2. Run your production build (for example, `composer install --no-dev
    --optimize-autoloader` or `npm ci && npm run build`).
 3. Stage only the shipped files into a temporary `"$BUILD/${SLUG}"` directory
