@@ -166,6 +166,19 @@ final class SensitiveParameterCoverageTest extends TestCase {
 					$token_canary
 				);
 			},
+			'BitbucketCredentialPolicy::validate_submitted_credential' => static function () use ( $email_canary, $token_canary ): void {
+				( new BitbucketCredentialPolicy() )->validate_submitted_credential(
+					array(
+						'label'         => 'Synthetic',
+						'kind'          => 'api-token',
+						'configuration' => array(
+							'workspace' => 'acme',
+							'email'     => $email_canary,
+						),
+					),
+					'ghp_' . $token_canary
+				);
+			},
 			'BitbucketCredentialPolicy::credential_from_constants' => static function () use ( $email_canary, $token_canary ): void {
 				( new BitbucketCredentialPolicy() )->credential_from_constants(
 					array(
