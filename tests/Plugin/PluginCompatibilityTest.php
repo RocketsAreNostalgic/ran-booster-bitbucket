@@ -152,6 +152,24 @@ final class PluginCompatibilityTest extends TestCase {
 		}
 	}
 
+	public function test_compatibility_notice_omits_booster_help_link_without_manage_options(): void {
+		$result = $this->run_fixture( 'provider-eighteen-addon-eighteen-no-options' );
+
+		self::assertFalse( $result['registered'] );
+		self::assertIsString( $result['compatibility_notice'] );
+		self::assertStringContainsString(
+			'RAN Booster for Bitbucket Cloud needs an update to match this version of RAN Booster (requires Provider API 17, RAN Booster provides 18).',
+			$result['compatibility_notice']
+		);
+		self::assertStringContainsString(
+			'<a href="https://example.test/wp-admin/plugins.php?s=RAN%20Booster%20for%20Bitbucket%20Cloud">Open Plugins</a>',
+			$result['compatibility_notice']
+		);
+		self::assertStringNotContainsString( 'ran-booster-fix-addon-paused', $result['compatibility_notice'] );
+		self::assertStringNotContainsString( 'tab=documentation', $result['compatibility_notice'] );
+		self::assertStringNotContainsString( ' · </p>', $result['compatibility_notice'] );
+	}
+
 	public function test_it_fails_closed_with_provider_api_sixteen_and_current_add_on_api(): void {
 		$this->assert_tuple_fails_closed_in_both_load_orders(
 			'provider-sixteen-addon-eighteen',
@@ -266,6 +284,15 @@ final class PluginCompatibilityTest extends TestCase {
 			$result['credential_fields_host_determining']
 		);
 		self::assertSame(
+			array(
+				'api-token'               => 'API token',
+				'workspace-access-token'  => 'Workspace access token',
+				'project-access-token'    => 'Project access token',
+				'repository-access-token' => 'Repository access token',
+			),
+			$result['credential_kind_short_labels']
+		);
+		self::assertSame(
 			'https://support.atlassian.com/bitbucket-cloud/docs/deploy-build-artifacts-to-bitbucket-downloads/',
 			$result['releases_documentation_url']
 		);
@@ -309,6 +336,15 @@ final class PluginCompatibilityTest extends TestCase {
 				'repository' => false,
 			),
 			$result['credential_fields_host_determining']
+		);
+		self::assertSame(
+			array(
+				'api-token'               => 'API token',
+				'workspace-access-token'  => 'Workspace access token',
+				'project-access-token'    => 'Project access token',
+				'repository-access-token' => 'Repository access token',
+			),
+			$result['credential_kind_short_labels']
 		);
 		self::assertSame(
 			'https://support.atlassian.com/bitbucket-cloud/docs/deploy-build-artifacts-to-bitbucket-downloads/',
@@ -357,6 +393,10 @@ final class PluginCompatibilityTest extends TestCase {
 
 		self::assertIsString( $guide );
 		self::assertStringNotContainsString( '<details', $guide );
+		self::assertStringNotContainsString( 'class="button"', $guide );
+		self::assertStringNotContainsString( '<h3', $guide );
+		self::assertStringContainsString( '<h4>Create the narrowest token</h4>', $guide );
+		self::assertStringContainsString( '<h4>Publish releases with Bitbucket Pipelines</h4>', $guide );
 		self::assertStringContainsString( 'Repositories: Read (read:repository:bitbucket)', $guide );
 		self::assertStringContainsString( 'Repository, Project, or Workspace Access Token', $guide );
 		self::assertStringContainsString( 'repository-access-token', $guide );
@@ -436,7 +476,7 @@ final class PluginCompatibilityTest extends TestCase {
 		}
 	}
 
-	/** @return array<string, bool|int|string|null|list<bool>|array<string, bool>> */
+	/** @return array<string, bool|int|string|null|list<bool>|array<string, bool|string>> */
 	private function run_fixture( string $mode ): array {
 		$fixture = dirname( __DIR__ ) . '/fixtures/plugin-lifecycle.php';
 		$command = escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $fixture ) . ' ' . escapeshellarg( $mode );
