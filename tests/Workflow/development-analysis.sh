@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-work_root=$(cd "$(mktemp -d)" && pwd -P)
+raw_work_root=$(mktemp -d)
+work_root=$(cd "$raw_work_root" && pwd -P)
 trap 'rm -rf "$work_root"' EXIT
 cp -R "$repo_root/src" "$repo_root/views" "$repo_root/tests" "$repo_root/scripts" "$work_root/"
 cp "$repo_root/composer.json" "$repo_root/autoload.php" "$repo_root/index.php" "$repo_root/ran-booster-bitbucket.php" "$repo_root/phpstan-development.neon.dist" "$work_root/"

@@ -2,7 +2,8 @@
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-work_root=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/ran-bitbucket-coverage-test.XXXXXX")" && pwd -P)
+raw_work_root=$(mktemp -d "${TMPDIR:-/tmp}/ran-bitbucket-coverage-test.XXXXXX")
+work_root=$(cd "$raw_work_root" && pwd -P)
 trap 'rm -rf "$work_root"' EXIT
 fixture="$work_root/repository with spaces"
 mkdir -p "$fixture/scripts" "$fixture/src" "$fixture/views" "$fixture/tests/phpstan" "$fixture/vendor/bin" "$work_root/bin"
@@ -52,10 +53,10 @@ mutate_file() {
 		$raw  = file_get_contents($path);
 		if (!is_string($raw)) { exit(1); }
 		if ($mode === "delete-first") {
-			$lines = preg_split("/\R/", $raw);
-			if (!is_array($lines) || count($lines) < 1) { exit(1); }
+			$lines = file($path);
+			if (!is_array($lines) || $lines === []) { exit(1); }
 			array_shift($lines);
-			$updated = implode("\n", $lines);
+			$updated = implode("", $lines);
 		} elseif ($mode === "delete-matching") {
 			$needle = $argv[3];
 			$lines = file($path);

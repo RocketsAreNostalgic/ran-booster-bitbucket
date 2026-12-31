@@ -2,7 +2,8 @@
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-work_root=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/ran-bitbucket-api13-naming.XXXXXX")" && pwd -P)
+raw_work_root=$(mktemp -d "${TMPDIR:-/tmp}/ran-bitbucket-api13-naming.XXXXXX")
+work_root=$(cd "$raw_work_root" && pwd -P)
 trap 'rm -rf "$work_root"' EXIT
 cd "$repo_root"
 
@@ -107,7 +108,10 @@ fail() { printf 'development standards: %s\n' "$*" >&2; cat "$work_root/command.
 snapshot() {
 	php -r '
 		[$script, $root, $list, $out] = $argv;
-		$paths = array_filter(explode("\0", (string) file_get_contents($list)), static fn (string $p): bool => $p !== "");
+		$raw = file_get_contents($list);
+		if (!is_string($raw)) { exit(1); }
+		$paths = array_filter(explode("\0", $raw), static fn (string $p): bool => $p !== "");
+		if ($paths === []) { exit(1); }
 		$lines = [];
 		foreach ($paths as $path) {
 			$hash = hash_file("sha256", $root . "/" . $path);
