@@ -1,3 +1,5 @@
+![RAN Booster for Bitbucket Cloud — Deploy WordPress plugins and themes from Bitbucket Cloud.](docs/assets/banner-1544x500.png)
+
 # RAN Booster for Bitbucket Cloud
 
 Archive preparation reports resolving and verified revision stages through the public
