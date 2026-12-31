@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-work_root=$(mktemp -d "${TMPDIR:-/tmp}/ran-bitbucket-coverage-test.XXXXXX")
+work_root=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/ran-bitbucket-coverage-test.XXXXXX")" && pwd -P)
 trap 'rm -rf "$work_root"' EXIT
 fixture="$work_root/repository with spaces"
 mkdir -p "$fixture/scripts" "$fixture/src" "$fixture/views" "$fixture/tests/phpstan" "$fixture/vendor/bin" "$work_root/bin"
@@ -45,6 +45,49 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture/vendor/bin/phpcs"
 chmod +x "$fixture/vendor/bin/phpcs"
 
 fail() { printf 'coverage regression: %s\n' "$*" >&2; exit 1; }
+mutate_file() {
+	php -r '
+		$mode = $argv[1];
+		$path = $argv[2];
+		$raw  = file_get_contents($path);
+		if (!is_string($raw)) { exit(1); }
+		if ($mode === "delete-first") {
+			$lines = preg_split("/\R/", $raw);
+			if (!is_array($lines) || count($lines) < 1) { exit(1); }
+			array_shift($lines);
+			$updated = implode("\n", $lines);
+		} elseif ($mode === "delete-matching") {
+			$needle = $argv[3];
+			$lines = file($path);
+			if (!is_array($lines)) { exit(1); }
+			$kept = array_values(array_filter($lines, static fn (string $line): bool => !str_contains($line, $needle)));
+			if (count($kept) === count($lines)) { exit(1); }
+			$updated = implode("", $kept);
+		} elseif ($mode === "replace") {
+			$updated = str_replace($argv[3], $argv[4], $raw, $count);
+			if ($count < 1) { exit(1); }
+		} elseif ($mode === "insert-after") {
+			$needle = $argv[3];
+			$addition = $argv[4];
+			$lines = file($path);
+			if (!is_array($lines)) { exit(1); }
+			$out = [];
+			$matched = 0;
+			foreach ($lines as $line) {
+				$out[] = $line;
+				if (str_contains($line, $needle)) {
+					$out[] = $addition . "\n";
+					++$matched;
+				}
+			}
+			if ($matched < 1) { exit(1); }
+			$updated = implode("", $out);
+		} else {
+			exit(1);
+		}
+		if (file_put_contents($path, $updated) === false) { exit(1); }
+	' "$@" || fail "portable file mutation failed ($1): $2"
+}
 composer --working-dir="$fixture" check > "$work_root/clean.log" 2>&1 || fail 'valid direct scopes failed'
 
 # Executable templates must fail before either checker silently skips their suffix.
@@ -68,7 +111,7 @@ rm "$fixture/coverage-example.md" "$fixture/coverage-example.json"
 # scripts deliberately contain quoted PHP and are not PHP source entrypoints.
 printf '#!/usr/bin/env bash\nprintf '\''<main><?php fixture(); ?></main>'\''\n' > "$fixture/scripts/coverage-example.sh"
 composer --working-dir="$fixture" check > "$work_root/bash-example.log" 2>&1 || fail 'declared Bash fixture text was classified as PHP'
-sed -i '1d' "$fixture/scripts/coverage-example.sh"
+mutate_file delete-first "$fixture/scripts/coverage-example.sh"
 if composer --working-dir="$fixture" check > "$work_root/bash-example.log" 2>&1; then fail 'undeclared .sh template escaped'; fi
 grep -q 'Review development PHP outside lowercase .php' "$work_root/bash-example.log" || fail 'unknown-language body guard did not run'
 rm "$fixture/scripts/coverage-example.sh"
@@ -105,20 +148,20 @@ printf 'Bare short-tag controls passed under both INI settings, with genuine XML
 for profile in phpstan.neon.dist phpstan-development.neon.dist; do
 	if [[ "$profile" == phpstan.neon.dist ]]; then diagnostic=src/Sample.php; else diagnostic=tests/BootstrapDiagnostic.php; fi
 	printf '<?php\nfunction ran_booster_bitbucket_bootstrap_diagnostic(): int { return "invalid"; }\n' > "$fixture/$diagnostic"
-	if (cd "$fixture" && php "$repo_root/vendor/bin/phpstan" analyse --configuration="$profile" --no-progress --error-format=json "$diagnostic") > "$work_root/bootstrap-before.json" 2> "$work_root/bootstrap-before.err"; then fail 'bootstrap baseline lost its real return diagnostic'; fi
+	if (cd "$fixture" && php "$repo_root/vendor/bin/phpstan" analyse --configuration="$profile" --memory-limit=512M --no-progress --error-format=json "$diagnostic") > "$work_root/bootstrap-before.json" 2> "$work_root/bootstrap-before.err"; then fail 'bootstrap baseline lost its real return diagnostic'; fi
 	grep -q 'return.type' "$work_root/bootstrap-before.json" || fail 'bootstrap baseline did not diagnose invalid return'
 	printf '<?php\nexit(0);\n' > "$fixture/vendor/coverage-early-exit.php"
-	sed -i '/bootstrapFiles:/a\		- vendor/coverage-early-exit.php' "$fixture/$profile"
-	if ! (cd "$fixture" && php "$repo_root/vendor/bin/phpstan" analyse --configuration="$profile" --no-progress --error-format=json "$diagnostic") > "$work_root/bootstrap-after.json" 2> "$work_root/bootstrap-after.err"; then fail 'early-exit control did not exercise successful analyzer termination'; fi
+	mutate_file insert-after "$fixture/$profile" 'bootstrapFiles:' $'\t\t- vendor/coverage-early-exit.php'
+	if ! (cd "$fixture" && php "$repo_root/vendor/bin/phpstan" analyse --configuration="$profile" --memory-limit=512M --no-progress --error-format=json "$diagnostic") > "$work_root/bootstrap-after.json" 2> "$work_root/bootstrap-after.err"; then fail 'early-exit control did not exercise successful analyzer termination'; fi
 	[[ ! -s "$work_root/bootstrap-after.json" ]] || fail 'early-exit control unexpectedly produced an analysis report'
 	if composer --working-dir="$fixture" check > "$work_root/bootstrap-guard.log" 2>&1; then fail 'early-success bootstrap escaped required coverage guard'; fi
 	grep -q 'Review effective PHPStan bootstrap identities' "$work_root/bootstrap-guard.log" || fail 'effective bootstrap rejection did not run'
 	cp "$repo_root/$profile" "$fixture/$profile"
 	for mutation in duplicate replacement; do
 		if [[ "$mutation" == duplicate ]]; then
-			sed -i '/bootstrapFiles:/a\		- tests/phpstan-bootstrap.php' "$fixture/$profile"
+			mutate_file insert-after "$fixture/$profile" 'bootstrapFiles:' $'\t\t- tests/phpstan-bootstrap.php'
 		else
-			sed -i 's#- tests/phpstan-bootstrap.php#- vendor/coverage-early-exit.php#' "$fixture/$profile"
+			mutate_file replace "$fixture/$profile" '- tests/phpstan-bootstrap.php' '- vendor/coverage-early-exit.php'
 		fi
 		if composer --working-dir="$fixture" check > "$work_root/bootstrap-guard.log" 2>&1; then fail "bootstrap $mutation escaped"; fi
 		grep -q 'Review effective PHPStan bootstrap identities' "$work_root/bootstrap-guard.log" || fail 'bootstrap identity/multiplicity rejection did not run'
@@ -133,15 +176,15 @@ printf 'Template and bootstrap controls passed: executable bodies rejected, iner
 # WPCS 3 reads minimum_wp_version; the obsolete spelling only leaves its default.
 for variant in active obsolete; do
 	cp "$repo_root/.phpcs.xml" "$work_root/wp-$variant.xml"
-	if [[ "$variant" == obsolete ]]; then sed -i 's/minimum_wp_version/minimum_supported_wp_version/' "$work_root/wp-$variant.xml"; fi
+	if [[ "$variant" == obsolete ]]; then mutate_file replace "$work_root/wp-$variant.xml" 'minimum_wp_version' 'minimum_supported_wp_version'; fi
 	printf '<?php\nwp_add_editor_classic_theme_styles();\n' | (cd "$repo_root" && php vendor/bin/phpcs --standard="$work_root/wp-$variant.xml" --stdin-path=src/CompatibilityProbe.php --report=json -q) > "$work_root/wp-$variant.json" || true
 	php -r '$report=json_decode(file_get_contents($argv[1]),true,512,JSON_THROW_ON_ERROR);$types=[];foreach($report["files"] as $file){foreach($file["messages"] as $message){if($message["source"]==="WordPress.WP.DeprecatedFunctions.wp_add_editor_classic_theme_stylesFound"){$types[]=$message["type"];}}}if($types!==[$argv[2]]){throw new RuntimeException("WordPress floor did not enforce its actual diagnostic type.");}' "$work_root/wp-$variant.json" "$([[ "$variant" == active ]] && printf ERROR || printf WARNING)"
 done
 for mutation in obsolete missing duplicate; do
 	case "$mutation" in
-		obsolete) sed -i 's/minimum_wp_version/minimum_supported_wp_version/' "$fixture/.phpcs.xml" ;;
-		missing) sed -i '/name="minimum_wp_version"/d' "$fixture/.phpcs.xml" ;;
-		duplicate) sed -i '/name="minimum_wp_version"/a\	<config name="minimum_wp_version" value="7.0"/>' "$fixture/.phpcs.xml" ;;
+		obsolete) mutate_file replace "$fixture/.phpcs.xml" 'minimum_wp_version' 'minimum_supported_wp_version' ;;
+		missing) mutate_file delete-matching "$fixture/.phpcs.xml" 'name="minimum_wp_version"' ;;
+		duplicate) mutate_file insert-after "$fixture/.phpcs.xml" 'name="minimum_wp_version"' $'\t<config name="minimum_wp_version" value="7.0"/>' ;;
 	esac
 	if composer --working-dir="$fixture" check > "$work_root/wp-guard.log" 2>&1; then fail "WordPress floor $mutation escaped"; fi
 	grep -q 'Review PHPCS support or checker configuration' "$work_root/wp-guard.log" || fail 'WordPress floor rejection did not run'
@@ -150,7 +193,7 @@ done
 printf 'WordPress floor controls passed: active 7.0 error, obsolete-key warning, obsolete/missing/duplicate configs rejected.\n'
 
 # The maintained transport declaration must not fall out through extensions.
-sed -i 's/value="php,stub"/value="php"/' "$fixture/.phpcs.xml"
+mutate_file replace "$fixture/.phpcs.xml" 'value="php,stub"' 'value="php"'
 if composer --working-dir="$fixture" check > "$work_root/stub-extension.log" 2>&1; then
 	fail 'HTTP stub escaped standards through narrowed extensions'
 fi
@@ -173,7 +216,7 @@ grep -q 'Review unsupported product PHP extension' "$work_root/uppercase.log" ||
 rm "$fixture/src/Skipped.PHP"
 
 printf '<?php\n' > "$fixture/src/Other.php"
-sed -i 's/\t\t- src$/\t\t- src\/Sample.php/' "$fixture/phpstan.neon.dist"
+mutate_file replace "$fixture/phpstan.neon.dist" $'\t\t- src\n' $'\t\t- src/Sample.php\n'
 if composer --working-dir="$fixture" check > "$work_root/narrowed.log" 2>&1; then
 	fail 'narrowed analysis path escaped the required check'
 fi
@@ -181,7 +224,7 @@ grep -q 'PHPStan does not directly select maintained PHP: src/Other.php' "$work_
 cp "$repo_root/phpstan.neon.dist" "$fixture/phpstan.neon.dist"
 rm "$fixture/src/Other.php"
 
-sed -i 's#<file>src</file>#<file>src/Sample.php</file>#' "$fixture/.phpcs.xml"
+mutate_file replace "$fixture/.phpcs.xml" '<file>src</file>' '<file>src/Sample.php</file>'
 printf '<?php\n' > "$fixture/src/Other.php"
 if composer --working-dir="$fixture" check > "$work_root/standards.log" 2>&1; then
 	fail 'narrowed standards path escaped the required check'
@@ -190,14 +233,14 @@ grep -q 'PHPCS/PHPCBF does not directly select maintained PHP: src/Other.php' "$
 cp "$repo_root/.phpcs.xml" "$fixture/.phpcs.xml"
 rm "$fixture/src/Other.php"
 
-sed -i '/<file>src<\/file>/a\	<exclude-pattern>*/src/*</exclude-pattern>' "$fixture/.phpcs.xml"
+mutate_file insert-after "$fixture/.phpcs.xml" '<file>src</file>' $'\t<exclude-pattern>*/src/*</exclude-pattern>'
 if composer --working-dir="$fixture" check > "$work_root/exclusion.log" 2>&1; then
 	fail 'standards exclusion escaped the required check'
 fi
 grep -q 'Review PHPCS exclusions' "$work_root/exclusion.log" || fail 'exclusion control did not run'
 cp "$repo_root/.phpcs.xml" "$fixture/.phpcs.xml"
 
-sed -i '/<file>src<\/file>/a\	<arg name="ignore" value="src/*"/>' "$fixture/.phpcs.xml"
+mutate_file insert-after "$fixture/.phpcs.xml" '<file>src</file>' $'\t<arg name="ignore" value="src/*"/>'
 if composer --working-dir="$fixture" check > "$work_root/ignore.log" 2>&1; then
 	fail 'PHPCS ignore argument escaped the required check'
 fi
@@ -230,7 +273,7 @@ cp "$repo_root/phpstan.neon.dist" "$fixture/phpstan.neon.dist"
 
 mkdir "$fixture/addon" "$fixture/addon # legacy"
 printf '<?php\n' > "$fixture/addon # legacy/plugin.php"
-sed -i '/\t\t- index.php/a\		- addon # legacy' "$fixture/phpstan.neon.dist"
+mutate_file insert-after "$fixture/phpstan.neon.dist" $'\t\t- index.php' $'\t\t- addon # legacy'
 if composer --working-dir="$fixture" check > "$work_root/comment-path.log" 2>&1; then
 	fail 'unparsed NEON comment in source path escaped the required check'
 fi
@@ -238,13 +281,13 @@ grep -q 'PHPStan does not directly select maintained PHP: addon # legacy/plugin.
 cp "$repo_root/phpstan.neon.dist" "$fixture/phpstan.neon.dist"
 rm -r "$fixture/addon" "$fixture/addon # legacy"
 
-sed -i 's/--configuration=phpstan.neon.dist/--configuration=phpstan.neon.dist-narrow/' "$fixture/composer.json"
+mutate_file replace "$fixture/composer.json" '--configuration=phpstan.neon.dist' '--configuration=phpstan.neon.dist-narrow'
 if composer --working-dir="$fixture" check > "$work_root/command.log" 2>&1; then
 	fail 'similar analysis config name escaped the required check'
 fi
 grep -q 'actual Composer analyze configuration' "$work_root/command.log" || fail 'command control did not run'
 cp "$work_root/composer.clean.json" "$fixture/composer.json"
-sed -i 's/--standard=.phpcs.xml/--standard=.phpcs.xml-narrow/g' "$fixture/composer.json"
+mutate_file replace "$fixture/composer.json" '--standard=.phpcs.xml' '--standard=.phpcs.xml-narrow'
 if composer --working-dir="$fixture" check > "$work_root/standards-command.log" 2>&1; then
 	fail 'similar standards config name escaped the required check'
 fi
@@ -272,7 +315,7 @@ grep -q 'Effective PHPStan selection differs' "$work_root/effective.log" || fail
 rm "$fixture/src/.hidden-contract.php"
 composer --working-dir="$fixture" check > "$work_root/restored.log" 2>&1 || fail 'restored effective scope failed'
 
-sed -i '/stubFiles:/a\		- src/Sample.php' "$fixture/phpstan.neon.dist"
+mutate_file insert-after "$fixture/phpstan.neon.dist" 'stubFiles:' $'\t\t- src/Sample.php'
 if composer --working-dir="$fixture" check > "$work_root/stub.log" 2>&1; then fail 'production reclassified as stub escaped'; fi
 grep -q 'Effective PHPStan selection differs' "$work_root/stub.log" || fail 'stub filtering control did not run'
 cp "$repo_root/phpstan.neon.dist" "$fixture/phpstan.neon.dist"
@@ -280,17 +323,17 @@ cp "$repo_root/phpstan.neon.dist" "$fixture/phpstan.neon.dist"
 printf 'Coverage regression passed: valid scopes; root/case-variant PHP, narrowed paths, PHPCS exclusions, parsed NEON variants and command overrides rejected by required check.\n'
 
 # Direct development selection and the >=8 floor must not regress.
-sed -i 's/level: 8/level: 7/' "$fixture/phpstan-development.neon.dist"
+mutate_file replace "$fixture/phpstan-development.neon.dist" 'level: 8' 'level: 7'
 if composer --working-dir="$fixture" check > "$work_root/development-level.log" 2>&1; then fail 'development level weakened'; fi
 grep -q 'development level 8' "$work_root/development-level.log" || fail 'development floor control did not run'
 cp "$repo_root/phpstan-development.neon.dist" "$fixture/phpstan-development.neon.dist"
 printf '<?php\n' > "$fixture/tests/Future.php"
 composer --working-dir="$fixture" check > "$work_root/future-development.log" 2>&1 || fail 'new development file not automatically covered'
-sed -i '/analyseAndScan:/a\\	\	\	- tests/Future.php' "$fixture/phpstan-development.neon.dist"
+mutate_file insert-after "$fixture/phpstan-development.neon.dist" 'analyseAndScan:' $'\t\t\t- tests/Future.php'
 if composer --working-dir="$fixture" check > "$work_root/development-excluded.log" 2>&1; then fail 'excluded development PHP escaped'; fi
 grep -q 'Effective development PHPStan selection differs' "$work_root/development-excluded.log" || fail 'development scope control did not run'
 cp "$repo_root/phpstan-development.neon.dist" "$fixture/phpstan-development.neon.dist"
-sed -i '/parameters:/a\\	stubFiles:\n\	\	- tests/Future.php' "$fixture/phpstan-development.neon.dist"
+mutate_file insert-after "$fixture/phpstan-development.neon.dist" 'parameters:' $'\tstubFiles:\n\t\t- tests/Future.php'
 if composer --working-dir="$fixture" check > "$work_root/development-stub.log" 2>&1; then fail 'development PHP reclassified as stub escaped'; fi
 grep -q 'Effective development PHPStan selection differs' "$work_root/development-stub.log" || fail 'development stub control did not run'
 printf 'Development coverage regression passed: future files, level floor, exclusions and CLI stub filtering.\n'
@@ -303,13 +346,13 @@ rm "$fixture/tests/hidden-contract.inc"
 # Real XML changes can keep discovery green while silencing prefix diagnostics.
 for severity in 1 2 3 4; do
     cp "$repo_root/.phpcs.xml" "$fixture/.phpcs.xml"
-    sed -i "s#</ruleset>#<rule ref=\"WordPress.NamingConventions.PrefixAllGlobals\"><severity>$severity</severity></rule></ruleset>#" "$fixture/.phpcs.xml"
+    mutate_file replace "$fixture/.phpcs.xml" '</ruleset>' "<rule ref=\"WordPress.NamingConventions.PrefixAllGlobals\"><severity>$severity</severity></rule></ruleset>"
     printf '<?php function unowned_probe() {}\n' | "$repo_root/vendor/bin/phpcs" --standard="$fixture/.phpcs.xml" --sniffs=WordPress.NamingConventions.PrefixAllGlobals --stdin-path="$fixture/tests/XmlProbe.php" -q - > "$work_root/xml-real.log" 2>&1 || fail 'low-severity XML no longer hides real diagnostic'
     if composer --working-dir="$fixture" check > "$work_root/xml-guard.log" 2>&1; then fail 'low-severity XML escaped guard'; fi
     grep -q 'Review PHPCS exclusions' "$work_root/xml-guard.log" || fail 'severity control failed for unrelated reason'
 done
 cp "$repo_root/.phpcs.xml" "$fixture/.phpcs.xml"
-sed -i 's/value="ran_booster_bitbucket"/value="unowned"/' "$fixture/.phpcs.xml"
+mutate_file replace "$fixture/.phpcs.xml" 'value="ran_booster_bitbucket"' 'value="unowned"'
 printf '<?php function unowned_probe() {}\n' | "$repo_root/vendor/bin/phpcs" --standard="$fixture/.phpcs.xml" --sniffs=WordPress.NamingConventions.PrefixAllGlobals --stdin-path="$fixture/tests/XmlProbe.php" -q - > "$work_root/xml-real.log" 2>&1 || fail 'prefix override no longer hides real diagnostic'
 if composer --working-dir="$fixture" check > "$work_root/xml-guard.log" 2>&1; then fail 'prefix override escaped guard'; fi
 grep -q 'Review PHPCS properties' "$work_root/xml-guard.log" || fail 'property control failed for unrelated reason'

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-work_root=$(mktemp -d "${TMPDIR:-/tmp}/ran-bitbucket-api13-naming.XXXXXX")
+work_root=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/ran-bitbucket-api13-naming.XXXXXX")" && pwd -P)
 trap 'rm -rf "$work_root"' EXIT
 cd "$repo_root"
 
@@ -104,7 +104,37 @@ tar --null -T "$work_root/tracked" -cf - | tar -C "$fixture" -xf -
 ln -s "$repo_root/vendor" "$fixture/vendor"
 run() { composer --no-interaction --no-plugins --working-dir="$fixture" "$1" > "$work_root/command.log" 2>&1; }
 fail() { printf 'development standards: %s\n' "$*" >&2; cat "$work_root/command.log" >&2; exit 1; }
-snapshot() { (cd "$fixture" && xargs -0 sha256sum < "$work_root/tracked") > "$1"; }
+snapshot() {
+	php -r '
+		[$script, $root, $list, $out] = $argv;
+		$paths = array_filter(explode("\0", (string) file_get_contents($list)), static fn (string $p): bool => $p !== "");
+		$lines = [];
+		foreach ($paths as $path) {
+			$hash = hash_file("sha256", $root . "/" . $path);
+			if (!is_string($hash)) { exit(1); }
+			$lines[] = $hash . "  " . $path;
+		}
+		if (file_put_contents($out, implode("\n", $lines) . "\n") === false) { exit(1); }
+	' "$fixture" "$work_root/tracked" "$1" || fail 'snapshot failed'
+}
+insert_before_ruleset_end() {
+	php -r '
+		[$script, $src, $dest, $addition] = $argv;
+		$xml = file_get_contents($src);
+		if (!is_string($xml)) { exit(1); }
+		$updated = str_replace("</ruleset>", $addition . "\n</ruleset>", $xml, $count);
+		if ($count !== 1 || file_put_contents($dest, $updated) === false) { exit(1); }
+	' "$1" "$2" "$3" || fail 'portable ruleset insertion failed'
+}
+delete_matching_line() {
+	php -r '
+		[$script, $path, $needle] = $argv;
+		$lines = file($path);
+		if (!is_array($lines)) { exit(1); }
+		$kept = array_values(array_filter($lines, static fn (string $line): bool => !str_contains($line, $needle)));
+		if (count($kept) === count($lines) || file_put_contents($path, implode("", $kept)) === false) { exit(1); }
+	' "$1" "$2" || fail 'portable line deletion failed'
+}
 run standards || fail 'clean maintained PHP did not pass'
 snapshot "$work_root/before"
 for pass in 1 2; do
@@ -117,7 +147,7 @@ done
 
 # Ordinary PHPCS suppression syntax must not bypass the independent coverage guard.
 for suppression in '<rule ref="RANWordPressPlugin"><exclude name="WordPress.PHP.YodaConditions"/></rule>' '<rule ref="WordPress.PHP.YodaConditions"><severity>0</severity></rule>'; do
-	sed '/<\/ruleset>/i\'"$suppression" "$repo_root/.phpcs.xml" > "$fixture/.phpcs.xml"
+	insert_before_ruleset_end "$repo_root/.phpcs.xml" "$fixture/.phpcs.xml" "$suppression"
 	if run check:coverage; then fail 'ruleset diagnostic suppression escaped the guard'; fi
 	grep -q 'Review PHPCS exclusions' "$work_root/command.log" || fail 'ruleset suppression failed for an unrelated reason'
 done
@@ -127,7 +157,7 @@ cp "$repo_root/.phpcs.xml" "$fixture/.phpcs.xml"
 for argument in '<arg name="exclude" value="RANOwnedMethods.NamingConventions.ValidMethodName"/>' '<arg name="sniffs" value="WordPress.PHP.YodaConditions"/>'; do
 	printf '<ruleset><rule ref="RANOwnedMethods"/>%s</ruleset>\n' "$argument" > "$work_root/argument.xml"
 	printf '<?php class Probe { public function badName() {} }' | "$repo_root/vendor/bin/phpcs" --standard="$work_root/argument.xml" -q - > "$work_root/command.log" 2>&1 || fail 'argument no longer hides the locked checker violation'
-	sed '/<\/ruleset>/i\'"$argument" "$repo_root/.phpcs.xml" > "$fixture/.phpcs.xml"
+	insert_before_ruleset_end "$repo_root/.phpcs.xml" "$fixture/.phpcs.xml" "$argument"
 	if run check:coverage; then fail 'ruleset command argument escaped the guard'; fi
 	grep -q 'Review PHPCS exclusions or command arguments' "$work_root/command.log" || fail 'argument failed for an unrelated reason'
 done
@@ -172,7 +202,7 @@ for path in scripts/verify-release.php tests/bootstrap.php; do
 done
 
 # The coverage guard must reject narrowing development paths as well as production.
-sed -i '/<file>tests<\/file>/d' "$fixture/.phpcs.xml"
+delete_matching_line "$fixture/.phpcs.xml" '<file>tests</file>'
 if run check:coverage; then fail 'development selection removal escaped coverage'; fi
 grep -q 'PHPCS/PHPCBF does not directly select maintained PHP: tests/' "$work_root/command.log" || fail 'development removal failed for an unrelated reason'
 cp .phpcs.xml "$fixture/.phpcs.xml"
