@@ -394,6 +394,9 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertIsString( $guide );
 		self::assertStringNotContainsString( '<details', $guide );
 		self::assertStringNotContainsString( 'class="button"', $guide );
+		self::assertStringNotContainsString( '<h3', $guide );
+		self::assertStringContainsString( '<h4>Create the narrowest token</h4>', $guide );
+		self::assertStringContainsString( '<h4>Publish releases with Bitbucket Pipelines</h4>', $guide );
 		self::assertStringContainsString( 'Repositories: Read (read:repository:bitbucket)', $guide );
 		self::assertStringContainsString( 'Repository, Project, or Workspace Access Token', $guide );
 		self::assertStringContainsString( 'repository-access-token', $guide );
