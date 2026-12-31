@@ -158,8 +158,9 @@ Bitbucket's `Retry-After` or `X-RateLimit-Reset` header says when to try again,
 Booster passes that time on.
 
 Requests without a token have a much lower limit, which every site on the same IP
-address shares. If a public repository reaches it, save a read-only token and
-select it for the package. Atlassian publishes the current
+address shares. If a public repository in your own workspace reaches it, save a
+read-only token that covers that repository and select it for the package.
+Atlassian publishes the current
 [API request limits](https://support.atlassian.com/bitbucket-cloud/docs/api-request-limits/).
 
 ### What do the errors mean?
@@ -170,7 +171,7 @@ often need action:
 
 | Code | What it means | What to do |
 | --- | --- | --- |
-| `credential_rejected` | Bitbucket refused the token or the account email | Check both. The token may have been revoked, have expired, or have no scopes |
+| `credential_rejected` | Bitbucket refused the token or, for an API token, the account email | Check the saved details. The token may be wrong, revoked or expired |
 | `credential_expired` | Bitbucket says the token has expired | Create a new token and update the saved credential |
 | `permission_denied` | The credential can't do this, or is saved for another workspace, project or repository | Check its permissions and saved details. For a private branch, use an Atlassian API token |
 | `repository_not_found_or_no_access` | The repository doesn't exist, or the token can't see it | Check the address and the token's access |
