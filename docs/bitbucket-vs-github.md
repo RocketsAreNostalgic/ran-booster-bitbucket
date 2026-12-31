@@ -11,7 +11,7 @@ private repository can use **Branch** tracking.
 | What you want to do | Create |
 | --- | --- |
 | Track a branch in a **private** repository | An **Atlassian API token** |
-| Install **Published Releases** from a private repository | A read-only **Repository Access Token** |
+| Install **Published Releases** from a private repository (needs a Standard or Premium plan) | A read-only **Repository Access Token** |
 | Use a **public** repository | No token |
 
 For example, an agency that installs one private client plugin from Published
@@ -39,11 +39,16 @@ branch tracking.
 
 ### Atlassian API token
 
-This token belongs to a person's Atlassian account. Save it with the account
-email address and the workspace slug.
+In your Atlassian account's security settings, choose
+[**Create API token with scopes**](https://support.atlassian.com/bitbucket-cloud/docs/create-an-api-token/).
+A token without scopes doesn't work with Bitbucket. Select **Bitbucket** as the
+app, set an expiry date, and give the token only the `read:repository:bitbucket`
+scope so that it can't change your code.
 
-To limit what it can do, give it an expiry date and only the
-`read:repository:bitbucket` scope.
+Save it in Booster with the account email address and the workspace slug.
+
+The token belongs to a person. If that person loses access to the workspace or
+repository, Booster loses it too.
 
 ### Access Tokens
 
@@ -78,12 +83,13 @@ doesn't try another saved credential or continue without one. To fix it, do one
 of these:
 
 - Save an Atlassian API token and select it for the package.
-- Switch the package to **Published Releases**.
+- Switch the package to **Published Releases**, if the workspace has a Standard or
+  Premium plan and the package is at the repository root.
 
 ### App passwords
 
-Booster doesn't support Bitbucket app passwords. Create an Atlassian API token or
-an Access Token instead.
+Atlassian has replaced app passwords with API tokens, and Booster doesn't support
+them. Create an Atlassian API token or an Access Token instead.
 
 ## Published Releases
 
@@ -91,7 +97,7 @@ Bitbucket has no equivalent of a GitHub Release. Booster builds one from two
 parts: a version tag, such as `v1.2.3`, and a ZIP with a matching name in the
 repository's **Downloads**, such as `my-plugin-1.2.3.zip`.
 
-This changes four things:
+This changes three things:
 
 - **You need a Standard or Premium plan.** On a Free workspace, Bitbucket answers
   requests for Downloads with HTTP `402`, and Booster reports that the plan
@@ -102,8 +108,9 @@ This changes four things:
 - **The ZIP can be replaced.** Bitbucket doesn't lock a download or publish a
   checksum for it. For that reason, you can update by hand, but automatic updates
   stay off until an administrator allows them for releases that can change.
-- **The package must be at the repository root.** To install from a subdirectory,
-  use **Branch** tracking.
+
+As on GitHub, the package must be at the repository root. To install from a
+subdirectory, use **Branch** tracking.
 
 [Publishing WordPress Releases with Bitbucket Pipelines](publishing-releases.md)
 has the naming rules and a pipeline you can copy.
@@ -148,7 +155,11 @@ only its project's repositories.
 Bitbucket limits how many requests it accepts in an hour. When Booster reaches
 the limit, it reports a rate limit instead of a permission problem. If
 Bitbucket's `Retry-After` or `X-RateLimit-Reset` header says when to try again,
-Booster passes that time on. Atlassian publishes the current
+Booster passes that time on.
+
+Requests without a token have a much lower limit, which every site on the same IP
+address shares. If a public repository reaches it, save a read-only token and
+select it for the package. Atlassian publishes the current
 [API request limits](https://support.atlassian.com/bitbucket-cloud/docs/api-request-limits/).
 
 ### What do the errors mean?
@@ -159,6 +170,7 @@ often need action:
 
 | Code | What it means | What to do |
 | --- | --- | --- |
+| `credential_rejected` | Bitbucket refused the token or the account email | Check both. The token may have been revoked, have expired, or have no scopes |
 | `credential_expired` | Bitbucket says the token has expired | Create a new token and update the saved credential |
 | `permission_denied` | The credential can't do this, or is saved for another workspace, project or repository | Check its permissions and saved details. For a private branch, use an Atlassian API token |
 | `repository_not_found_or_no_access` | The repository doesn't exist, or the token can't see it | Check the address and the token's access |
