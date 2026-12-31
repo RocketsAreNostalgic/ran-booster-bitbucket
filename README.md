@@ -17,7 +17,7 @@ after Core's Bitbucket provider documentation.
 - Provider API 17 supplies bounded archive progress, not a general logging capability. Diagnostics return bounded `ProviderDiagnosticResult` values to Core and never send exceptions or vendor text through a logging facade.
 - If Core is missing or incompatible, the add-on displays a compatibility notice only to administrators who can activate plugins.
 - Credentials come only from Core's provider-bound `ProviderCredentialStore` (or `RAN_BOOSTER_BB_TOKEN` associative array constant with optional `kind` defaulting to `api-token` for Atlassian User API tokens over HTTP Basic, or `workspace-access-token`, `project-access-token` with `project`, and `repository-access-token` with `repository` for resource-scoped Access Tokens over HTTP Bearer). Resource-scoped Access Tokens work across REST API 2.0 validation, browsing, path inspection, diagnostics, and Published Releases (Downloads API); private branch-tracking ZIP archives require an Atlassian User API token. Authenticated webhook-delivery diagnostics and webhook-profile presence checks use Core's provider-bound `AuthenticatedWebhookDeliveryEvidenceReader`, supplied by Provider API 17 registration. The add-on neither stores credentials nor reads Core's sidecar paths, service container, database repositories or test fixtures.
-- The provider declares shared `ExtensionMetadata` branding, version, and repository/support links on `ProviderMetadata::$extension`, and implements `RepositoryReleaseSupport` over Bitbucket Cloud Git Tags and Repository Downloads (which requires a Bitbucket Cloud Standard or Premium plan; Branch tracking works on Free plans).
+- The provider declares shared `ExtensionMetadata` branding, version, and repository/support links on `ProviderMetadata::$extension`, and implements `RepositoryReleaseSupport` over Bitbucket Cloud Git Tags and Repository Downloads (which requires a Bitbucket Cloud Standard or Premium plan; Branch tracking works on Free plans). See [Publishing WordPress Releases with Bitbucket Pipelines](docs/publishing-releases.md) for a standalone `bitbucket-pipelines.yml` release recipe.
 - The provider implements the optional `RepositoryWebhookLifecycle` capability (version 4) backed by Core's `StatelessWebhookLifecycleRunner` so administrators can set up, validate, repair, and remove one Booster-owned Bitbucket Cloud repository webhook per managed repository using a dedicated credential with Bitbucket Cloud Webhooks permissions (or continue configuring webhooks manually). Bitbucket Cloud has no remote test-ping endpoint, so `ping()` returns `ping_unsupported` with zero remote calls and delivery verification updates on the next signed push. Its webhook diagnostics also report whether Core has authenticated a delivery and whether that delivery matched a managed package.
 - The documentation callback is non-interactive. It receives no Core object or facade and makes no remote calls.
 
@@ -30,8 +30,9 @@ after Core's Bitbucket provider documentation.
    Plugins screen.
 4. Open RAN Booster. The Bitbucket tab appears after GitHub.
 5. Open RAN Booster's Documentation tab for the add-on's guide to API-token
-   permissions, package connection, Booster-managed and manual webhook setup,
-   Transporter recovery, deactivation and support.
+   permissions, package connection, publishing releases with Bitbucket
+   Pipelines ([full recipe](docs/publishing-releases.md)), Booster-managed and
+   manual webhook setup, Transporter recovery, deactivation and support.
 
 Transporter copies only eligible file-stored credentials selected for export.
 On a target with a compatible version of this add-on active, each carried

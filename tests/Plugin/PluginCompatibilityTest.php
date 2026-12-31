@@ -365,6 +365,11 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertStringContainsString( 'cannot enumerate or read another provider’s credentials', $guide );
 		self::assertStringContainsString( 'not confidentiality from hostile PHP', $guide );
 		self::assertStringContainsString( 'Connect a package', $guide );
+		self::assertStringContainsString( 'Publish releases with Bitbucket Pipelines', $guide );
+		self::assertStringContainsString( 'BITBUCKET_ACCESS_TOKEN', $guide );
+		self::assertStringContainsString( 'bitbucket-pipelines.yml', $guide );
+		self::assertStringContainsString( 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/blob/main/docs/publishing-releases.md', $guide );
+		self::assertStringContainsString( '<pre tabindex="0" role="region" aria-label="Code example: tag and push a Bitbucket release"><code>git tag v1.0.0 &amp;&amp; git push origin v1.0.0</code></pre>', $guide );
 		self::assertStringContainsString( 'Set up Push-to-Deploy', $guide );
 		self::assertStringContainsString( 'dedicated credential with Bitbucket Cloud Webhooks permissions', $guide );
 		self::assertStringContainsString( 'Move or recover a package with Transporter', $guide );
@@ -376,6 +381,7 @@ final class PluginCompatibilityTest extends TestCase {
 		self::assertStringContainsString( 'Releases and support', $guide );
 		self::assertStringNotContainsString( '<form', $guide );
 		self::assertStringNotContainsString( '<input', $guide );
+		self::assertStringNotContainsString( '<button', $guide );
 		self::assertStringNotContainsString( 'wp_nonce', $guide );
 		self::assertStringNotContainsString( 'admin_post_', $guide );
 	}

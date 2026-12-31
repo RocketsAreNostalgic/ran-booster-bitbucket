@@ -71,6 +71,12 @@ function esc_html_e( string $text ): void {
 }
 
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound -- This fixture exercises the exact foreign WordPress/Core contract name.
+function esc_attr_e( string $text ): void {
+	// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Fixture implements the foreign escaping function itself; return its controlled stand-in output.
+	echo htmlspecialchars( $text, ENT_QUOTES, 'UTF-8' );
+}
+
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound -- This fixture exercises the exact foreign WordPress/Core contract name.
 function esc_html( string $text ): string {
 	return htmlspecialchars( $text, ENT_QUOTES, 'UTF-8' );
 }

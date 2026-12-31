@@ -7,6 +7,7 @@ defined( 'ABSPATH' ) || exit;
 $ran_booster_bitbucket_settings_url       = admin_url( 'admin.php?page=ran-booster&tab=bb' );
 $ran_booster_bitbucket_install_plugin_url = admin_url( 'admin.php?page=ran-booster-plugins-create' );
 $ran_booster_bitbucket_install_theme_url  = admin_url( 'admin.php?page=ran-booster-themes-create' );
+$ran_booster_bitbucket_releases_guide_url = 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/blob/main/docs/publishing-releases.md';
 $ran_booster_bitbucket_support_url        = 'https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues';
 
 ?>
@@ -36,6 +37,21 @@ $ran_booster_bitbucket_support_url        = 'https://github.com/RocketsAreNostal
 		</p>
 		<p><?php esc_html_e( 'Published releases on Bitbucket Cloud use repository Downloads, which requires a Bitbucket Cloud Standard or Premium plan; Branch tracking works on Free plans. Upload one versioned ZIP named <repository-slug>-<version>.zip (or <repository-slug>-<tag>.zip) alongside the matching Git tag. Add Update URI: https://bitbucket.org/<workspace>/<repository> to the plugin or theme header so Booster can verify release ownership.', 'ran-booster-bitbucket' ); ?></p>
 		<p><?php esc_html_e( 'For configuration-managed installations, define RAN_BOOSTER_BB_TOKEN in wp-config.php as an associative array with an optional kind key (default api-token, or workspace-access-token, project-access-token with project, or repository-access-token with repository):', 'ran-booster-bitbucket' ); ?> <code>define( 'RAN_BOOSTER_BB_TOKEN', array( 'workspace' => 'example', 'email' => 'deploy@example.com', 'token' => '...' ) );</code> <?php esc_html_e( 'or', 'ran-booster-bitbucket' ); ?> <code>define( 'RAN_BOOSTER_BB_TOKEN', array( 'kind' => 'repository-access-token', 'workspace' => 'example', 'repository' => 'plugin', 'token' => '...' ) );</code> <?php esc_html_e( 'Constants are an alternative credential source; do not duplicate the same credential in the administrator screen.', 'ran-booster-bitbucket' ); ?></p>
+
+		<h3><?php esc_html_e( 'Publish releases with Bitbucket Pipelines', 'ran-booster-bitbucket' ); ?></h3>
+		<p><?php esc_html_e( 'Published releases use Bitbucket Cloud Repository Downloads, which requires a Bitbucket Cloud Standard or Premium plan (Free plans return HTTP 402; Branch tracking works on Free plans). Keep the plugin or theme at the repository root and include Plugin Name or Theme Name, Version, Update URI (https://bitbucket.org/<workspace>/<repository>), Requires at least and Requires PHP in the main plugin file or theme style.css.', 'ran-booster-bitbucket' ); ?></p>
+		<ol>
+			<li><?php esc_html_e( 'Create a dedicated Bitbucket Repository Access Token with only Repositories: Write (repository:write) and store it as a secured Pipelines repository variable named BITBUCKET_ACCESS_TOKEN. Keep it separate from the read-only credential stored in WordPress, and never commit or print the token.', 'ran-booster-bitbucket' ); ?></li>
+			<li><?php esc_html_e( 'Add a tag-triggered bitbucket-pipelines.yml for v* tags that strips the leading v (no + build metadata), verifies the headers and PHP syntax, packages one top-level <slug>/ folder without .git or development files into <repository-slug>-<version>.zip, and uploads it to the repository Downloads API with Bearer authentication.', 'ran-booster-bitbucket' ); ?></li>
+			<li><?php esc_html_e( 'Never upload an unversioned <repository-slug>.zip or two matching ZIPs for the same tag (such as both <repository-slug>-1.0.0.zip and <repository-slug>-v1.0.0.zip); either makes the release ambiguous and Booster rejects it.', 'ran-booster-bitbucket' ); ?></li>
+			<li><?php esc_html_e( 'Push a matching SemVer tag to run the pipeline and publish the release ZIP:', 'ran-booster-bitbucket' ); ?></li>
+		</ol>
+		<pre tabindex="0" role="region" aria-label="<?php esc_attr_e( 'Code example: tag and push a Bitbucket release', 'ran-booster-bitbucket' ); ?>"><code>git tag v1.0.0 &amp;&amp; git push origin v1.0.0</code></pre>
+		<ul>
+			<li><a href="<?php echo esc_url( $ran_booster_bitbucket_releases_guide_url ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Copy the standalone Bitbucket Pipelines release recipe', 'ran-booster-bitbucket' ); ?><span class="screen-reader-text"><?php esc_html_e( ' (opens in a new tab)', 'ran-booster-bitbucket' ); ?></span></a></li>
+			<li><a href="https://support.atlassian.com/bitbucket-cloud/docs/deploy-build-artifacts-to-bitbucket-downloads/" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Deploy build artifacts to Bitbucket Downloads', 'ran-booster-bitbucket' ); ?><span class="screen-reader-text"><?php esc_html_e( ' (opens in a new tab)', 'ran-booster-bitbucket' ); ?></span></a></li>
+			<li><a href="https://support.atlassian.com/bitbucket-cloud/docs/variables-and-secrets/" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Configure Bitbucket Pipelines variables and secrets', 'ran-booster-bitbucket' ); ?><span class="screen-reader-text"><?php esc_html_e( ' (opens in a new tab)', 'ran-booster-bitbucket' ); ?></span></a></li>
+		</ul>
 
 		<h3><?php esc_html_e( 'Set up Push-to-Deploy', 'ran-booster-bitbucket' ); ?></h3>
 		<p><?php esc_html_e( 'You can let Booster set up, validate, repair, and remove one repository webhook per managed repository from the Bitbucket provider screen using a dedicated credential with Bitbucket Cloud Webhooks permissions, or configure webhooks manually. Bitbucket Cloud does not provide a remote test-ping endpoint, so push a harmless commit to confirm signed delivery. In manual setup, create a workspace-scoped or repository-scoped webhook secret and copy it when Core presents it; a repository secret gives the narrowest isolation, while a workspace secret applies only to repositories in that workspace.', 'ran-booster-bitbucket' ); ?></p>
