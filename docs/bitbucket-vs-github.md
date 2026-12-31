@@ -126,6 +126,9 @@ so the one that downloads code stays read-only:
 | Atlassian API token | `read:repository:bitbucket`, `read:webhook:bitbucket`, `write:webhook:bitbucket`, `delete:webhook:bitbucket` |
 | Access Token | **Repositories: Read**, and **Webhooks: Read and write** |
 
+For an API token, the Atlassian account also needs administrator access to the
+repository. The scopes alone aren't enough to create a webhook.
+
 ### Why is there no test ping?
 
 GitHub can send a test event to a webhook on request. Bitbucket Cloud can't: its
