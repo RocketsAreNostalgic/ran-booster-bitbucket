@@ -118,14 +118,16 @@ final readonly class BitbucketCredentialPolicy implements ProviderCredentialPoli
 				array(
 					new CredentialFieldMetadata( 'workspace', 'Workspace', 'text', true, 'workspace-slug', 'The Bitbucket workspace that the token can access.', false ),
 					new CredentialFieldMetadata( 'email', 'Atlassian account email', 'email', true, 'name@example.com', 'The Atlassian account email used with the API token.', false ),
-				)
+				),
+				'API token'
 			),
 			new CredentialKindMetadata(
 				self::KIND_WORKSPACE_ACCESS_TOKEN,
 				'Bitbucket workspace access token',
 				'Workspace access token',
 				'Paste the workspace access token',
-				array( new CredentialFieldMetadata( 'workspace', 'Workspace', 'text', true, 'workspace-slug', 'The Bitbucket workspace that the access token belongs to.', false ) )
+				array( new CredentialFieldMetadata( 'workspace', 'Workspace', 'text', true, 'workspace-slug', 'The Bitbucket workspace that the access token belongs to.', false ) ),
+				'Workspace access token'
 			),
 			new CredentialKindMetadata(
 				self::KIND_PROJECT_ACCESS_TOKEN,
@@ -135,7 +137,8 @@ final readonly class BitbucketCredentialPolicy implements ProviderCredentialPoli
 				array(
 					new CredentialFieldMetadata( 'workspace', 'Workspace', 'text', true, 'workspace-slug', 'The Bitbucket workspace that owns the project.', false ),
 					new CredentialFieldMetadata( 'project', 'Project key', 'text', true, 'PROJ', 'The Bitbucket project key that the access token belongs to.', false ),
-				)
+				),
+				'Project access token'
 			),
 			new CredentialKindMetadata(
 				self::KIND_REPOSITORY_ACCESS_TOKEN,
@@ -145,7 +148,8 @@ final readonly class BitbucketCredentialPolicy implements ProviderCredentialPoli
 				array(
 					new CredentialFieldMetadata( 'workspace', 'Workspace', 'text', true, 'workspace-slug', 'The Bitbucket workspace that owns the repository.', false ),
 					new CredentialFieldMetadata( 'repository', 'Repository slug', 'text', true, 'repository-slug', 'The Bitbucket repository slug that the access token belongs to.', false ),
-				)
+				),
+				'Repository access token'
 			),
 		);
 	}
