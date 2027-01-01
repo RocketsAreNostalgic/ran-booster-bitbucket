@@ -3,6 +3,27 @@
 All notable changes are documented here. Release Please maintains released
 sections from Conventional Commits.
 
+## [0.1.0-beta.25](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/compare/v0.1.0-beta.24...v0.1.0-beta.25) (2027-01-01)
+
+
+### Features
+
+* **auth:** support Bitbucket resource-scoped access tokens ([#176](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues/176)) ([3c60f90](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/commit/3c60f90b14352fcca1de8dd35b20083fa1f5c54b))
+* **browser:** implement Bitbucket branch subdirectory check ([#175](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues/175)) ([84e16ec](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/commit/84e16ec9b5774fc197d2cf2c6e189956b6454131))
+* **credentials:** reject bad input with typed exceptions ([#171](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues/171)) ([eab56ce](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/commit/eab56ce7b9a719c4d3e58536861729c7b2db413f))
+* **provider:** populate failure reasons and rate-limit headers ([#173](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues/173)) ([4b69840](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/commit/4b6984027f694ad3c2ab67857fe8661c3b3a99c2))
+* **webhooks:** configure and verify Bitbucket webhooks ([#177](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues/177)) ([5fa9fba](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/commit/5fa9fba68377ea26b9578ac7eb9cdefe2c104299))
+
+
+### Bug Fixes
+
+* **tests:** make workflow analysis scripts portable on macOS ([#181](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues/181)) ([ddc2670](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/commit/ddc26704c3ac2db33035e25611cca680c75ccf34))
+
+
+### Miscellaneous Chores
+
+* **ui:** align Bitbucket add-on surfaces with Booster admin UI ([#182](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/issues/182)) ([7241ea7](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/commit/7241ea74a43ed8afff38ecc3208298c83787aa6b))
+
 ## [0.1.0-beta.24](https://github.com/RocketsAreNostalgic/ran-booster-bitbucket/compare/v0.1.0-beta.23...v0.1.0-beta.24) (2026-12-30)
 
 
